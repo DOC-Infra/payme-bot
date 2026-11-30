@@ -13,7 +13,7 @@ A server member who holds one or more Jobs, determined by their Discord roles. E
 _Avoid_: Worker, user, member
 
 **Minecraft Name**:
-The in-game username an Employee is paid to. Only Leadership sets or changes it.
+The in-game username an Employee is paid to. A Bedrock player's starts with a dot, like .Sam_7. Only Leadership sets or changes it.
 _Avoid_: IGN, username, account
 
 **Employee Channel**:
