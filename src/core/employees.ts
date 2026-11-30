@@ -136,6 +136,7 @@ function logEntry(employeeUserId: string, text: string): Effect {
 	return { type: 'post-to-requests-thread', employeeUserId, card: notice(text, 'neutral'), ping: false };
 }
 
+/** 3 to 16 characters in all, counting the dot that starts a Bedrock player's name. */
 export function isValidMinecraftName(name: string): boolean {
-	return /^\w{3,16}$/.test(name);
+	return /^(?=.{3,16}$)\.?\w+$/.test(name);
 }

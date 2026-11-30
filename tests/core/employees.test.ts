@@ -99,10 +99,28 @@ describe('Hiring', () => {
 		expect(getEmployee(payMe, 'user-alex')?.minecraftName).toBe('Alex_42');
 	});
 
+	it.each(['.Sam41722', '.Al', '.exactly16_chars'])('accepts the Bedrock name %s', (name) => {
+		const payMe = createTestPayMe();
+
+		created(hireEmployee(payMe, leadership(), member('user-alex'), name));
+		expect(getEmployee(payMe, 'user-alex')?.minecraftName).toBe(name);
+	});
+
 	it('refuses a Minecraft Name that could not appear in a Pay Command', () => {
 		const payMe = createTestPayMe();
 
-		for (const name of ['Al', 'Alex 42', 'Alex;payout', 'A_name_far_too_long']) {
+		for (const name of [
+			'Al',
+			'Alex 42',
+			'Alex;payout',
+			'A_name_far_too_long',
+			'.A',
+			'...',
+			'..Alex',
+			'Alex.42',
+			'.Alex 42',
+			'.exactly_17_chars'
+		]) {
 			expect(hireEmployee(payMe, leadership(), member('user-alex'), name)).toEqual({
 				ok: false,
 				error: { code: 'invalid-minecraft-name', name }

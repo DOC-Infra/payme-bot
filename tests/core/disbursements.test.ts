@@ -149,6 +149,13 @@ describe('Requesting a Disbursement', () => {
 		expect(requestDisbursement(payMe, leadership(), grant(category.id, { recipient: 'Lead_1' }))).toMatchObject({ ok: true });
 	});
 
+	it('pays a Bedrock player by their name, dot included', () => {
+		const { payMe, category } = grantsOffice();
+		created(requestDisbursement(payMe, grantsOfficer, grant(category.id, { recipient: '.Sam41722' })));
+
+		expect(JSON.stringify(showDisbursement(payMe, leadership(), 1))).toContain('/gov payout GovCommerce .Sam41722 2500');
+	});
+
 	it('refuses a recipient, amount, reason or link it cannot use', () => {
 		const { payMe, category } = grantsOffice();
 

@@ -126,7 +126,7 @@ export function describeError(error: PayMeError): string {
 		case 'already-employee':
 			return 'That member is already an Employee. Use /link to change their Minecraft Name or channel.';
 		case 'invalid-minecraft-name':
-			return `${error.name} is not a valid Minecraft Name. Use 3 to 16 letters, digits or underscores.`;
+			return `${error.name} is not a valid Minecraft Name. Use 3 to 16 letters, digits or underscores. A Bedrock name starts with a dot, which counts toward the 16.`;
 		case 'employee-channel-taken':
 			return `<#${error.channelId}> is already another Employee's channel.`;
 		case 'not-hired':

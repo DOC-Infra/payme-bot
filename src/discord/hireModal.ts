@@ -29,6 +29,6 @@ function minecraftLabel(current: string | null): LabelBuilder {
 	if (current) minecraft.setValue(current);
 	return new LabelBuilder()
 		.setLabel('Minecraft Name')
-		.setDescription('The in-game name they are paid to: 3 to 16 letters, digits or underscores.')
+		.setDescription('3 to 16 letters, digits or underscores. Bedrock names start with a dot, like .Sam_7.')
 		.setTextInputComponent(minecraft);
 }
