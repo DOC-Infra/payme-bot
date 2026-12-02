@@ -2,6 +2,7 @@ import { ApplyOptions } from '@sapphire/decorators';
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import {
+	auditorRoleId,
 	employeeCategoryId,
 	generateAllPayouts,
 	jobsView,
@@ -35,7 +36,7 @@ export class ButtonHandler extends InteractionHandler {
 		return runAsActor(interaction, { code: 'not-permitted' }, async (actor, payMe) => {
 			const refused = requireLeadership(payMe, actor);
 			if (refused) return refused;
-			await interaction.showModal(buildSettingsModal(employeeCategoryId(payMe)));
+			await interaction.showModal(buildSettingsModal(employeeCategoryId(payMe), auditorRoleId(payMe)));
 			return null;
 		});
 	}

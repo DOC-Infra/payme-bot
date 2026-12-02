@@ -50,8 +50,8 @@ const longForm: TaskForm = {
 // Discord's builders check every limit, such as 100 characters for a field description, only when the form is sent. Building each
 // form here runs the same checks, so a too-long text fails a test instead of a button press.
 const forms = {
-	settings: () => buildSettingsModal(null),
-	'settings with a category picked': () => buildSettingsModal(id),
+	settings: () => buildSettingsModal(null, null),
+	'settings with a category and Auditor role picked': () => buildSettingsModal(id, id),
 	amend: () => buildAmendModal(99999, { notesRequired: true, notesHint: 'What did you change?' }),
 	hire: () => buildHireModal(id),
 	link: () => buildLinkModal(id, id, null),
