@@ -16,6 +16,7 @@ import {
 export type PayMeError =
 	| { code: 'not-permitted' }
 	| { code: 'review-channel-unavailable'; name: string }
+	| { code: 'auditor-role-in-use'; roleId: string }
 	| { code: 'job-not-found' }
 	| { code: 'job-name-taken'; name: string }
 	| { code: 'job-retired'; name: string }
@@ -101,6 +102,8 @@ export function describeError(error: PayMeError): string {
 			return 'Only Leadership can do that.';
 		case 'review-channel-unavailable':
 			return `PayMe couldn't create or set up #${error.name} in the Payment Review category. Give it the Manage Channels and Manage Roles permissions, then try again.`;
+		case 'auditor-role-in-use':
+			return `<@&${error.roleId}> is a Job's Employee or manager role, so it can't also be the Auditor role. Pick a role of its own.`;
 		case 'job-not-found':
 			return 'That Job does not exist.';
 		case 'job-name-taken':

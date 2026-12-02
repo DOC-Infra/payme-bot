@@ -24,6 +24,7 @@ import {
 } from 'discord.js';
 import {
 	allEmployees,
+	auditorRoleId,
 	describeError,
 	notice,
 	pinnedMessageCard,
@@ -61,7 +62,7 @@ import { requestButtonRow } from './requestModal';
 import { buttonRows, settleButtons } from './payouts';
 import { manageComponents } from './manage';
 import { newProjectButton, projectActionButtons, projectSelectRow } from './projects';
-import { employeeCategory } from './paymentReview';
+import { auditorOverwrite, employeeCategory, paymentReviewChannel, payoutsChannelName, setAuditorAccess } from './paymentReview';
 import { reviewButtons, reviewRow } from './review';
 import { payMeFor } from './servers';
 
@@ -160,6 +161,8 @@ const handlers: Handlers = {
 			...effect.viewerUserIds.map((id) => ({ id, type: OverwriteType.Member, allow: viewer })),
 			...effect.viewerRoleIds.map((id) => ({ id, type: OverwriteType.Role, allow: viewer }))
 		];
+		const auditor = auditorRoleId(payMe);
+		if (auditor) overwrites.push(auditorOverwrite(auditor));
 		const channel = await guild.channels.create({
 			name: effect.name,
 			type: ChannelType.GuildText,
@@ -178,17 +181,19 @@ const handlers: Handlers = {
 		if (!channel || channel.isDMBased() || channel.isThread()) throw new Error(`Channel ${effect.channelId} is not a guild channel`);
 		for (const roleId of effect.roleIds) await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, ReadMessageHistory: true });
 	},
-	'sync-employee-channel': async (effect) => {
+	'sync-employee-channel': async (effect, { payMe }) => {
 		const channel = await container.client.channels.fetch(effect.channelId);
 		if (channel?.type !== ChannelType.GuildText) throw new Error(`Channel ${effect.channelId} is not a text channel`);
 		const { permissionOverwrites } = channel;
 		const everyoneId = channel.guild.roles.everyone.id;
 		const viewers = new Set(effect.viewerRoleIds);
+		const auditor = auditorRoleId(payMe);
 		const otherRoles = permissionOverwrites.cache.filter(
 			(overwrite) =>
 				overwrite.type === OverwriteType.Role &&
 				overwrite.id !== everyoneId &&
 				!viewers.has(overwrite.id) &&
+				overwrite.id !== auditor &&
 				overwrite.allow.has(PermissionFlagsBits.ViewChannel)
 		);
 
@@ -197,12 +202,25 @@ const handlers: Handlers = {
 		await permissionOverwrites.edit(effect.employeeUserId, allowing(viewer), { type: OverwriteType.Member });
 		for (const roleId of viewers) await permissionOverwrites.edit(roleId, allowing(viewer), { type: OverwriteType.Role });
 		for (const roleId of otherRoles.keys()) await permissionOverwrites.edit(roleId, { ViewChannel: null }, { type: OverwriteType.Role });
+		await setAuditorAccess(channel, auditor);
 		await permissionOverwrites.edit(everyoneId, { ViewChannel: false }, { type: OverwriteType.Role });
 	},
 	'revoke-channel-access': async (effect) => {
 		const channel = await container.client.channels.fetch(effect.channelId);
 		if (!channel || channel.isDMBased() || channel.isThread()) throw new Error(`Channel ${effect.channelId} is not a guild channel`);
 		for (const roleId of effect.roleIds) await channel.permissionOverwrites.delete(roleId);
+	},
+	'set-auditor-access': async (effect, { guildId }) => {
+		const payouts = await paymentReviewChannel(guildId, payoutsChannelName);
+		await setAuditorAccess(payouts, effect.roleId, effect.previousRoleId);
+		for (const channelId of effect.channelIds) {
+			const channel = await container.client.channels.fetch(channelId).catch(() => null);
+			if (!channel || channel.isDMBased() || channel.isThread()) {
+				container.logger.warn(`Could not set the Auditor role's access to channel ${channelId}: it is missing or not a guild channel`);
+				continue;
+			}
+			await setAuditorAccess(channel, effect.roleId, effect.previousRoleId);
+		}
 	},
 	'rename-channel': async (effect) => {
 		const channel = await container.client.channels.fetch(effect.channelId);

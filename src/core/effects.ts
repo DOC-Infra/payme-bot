@@ -11,6 +11,7 @@ export type Effect =
 	| GrantChannelAccess
 	| SyncEmployeeChannel
 	| RevokeChannelAccess
+	| SetAuditorAccess
 	| RenameChannel
 	| PostToRequestsThread
 	| PostRound
@@ -161,6 +162,17 @@ export interface RevokeChannelAccess {
 	type: 'revoke-channel-access';
 	channelId: string;
 	roleIds: string[];
+}
+
+/**
+ * Let the Auditor role read, but not write in, these channels and #payouts, and take away the previous Auditor role's own
+ * permissions there. Either role may be null.
+ */
+export interface SetAuditorAccess {
+	type: 'set-auditor-access';
+	channelIds: string[];
+	roleId: string | null;
+	previousRoleId: string | null;
 }
 
 export interface RenameChannel {

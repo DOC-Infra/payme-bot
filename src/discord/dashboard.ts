@@ -8,6 +8,7 @@ import {
 	ComponentType,
 	LabelBuilder,
 	ModalBuilder,
+	RoleSelectMenuBuilder,
 	UserSelectMenuBuilder,
 	type ActionRow,
 	type Message,
@@ -128,15 +129,18 @@ function requestForRow(): ActionRowBuilder<UserSelectMenuBuilder> {
 }
 
 export const employeeCategoryFieldId = 'employee-category';
+export const auditorRoleFieldId = 'auditor-role';
 
-/** Server settings an administrator can change: for now, where new Employee Channels are created. */
-export function buildSettingsModal(employeeCategoryId: string | null): ModalBuilder {
+/** Server settings an administrator can change: where new Employee Channels are created, and the Auditor role. */
+export function buildSettingsModal(employeeCategoryId: string | null, auditorRoleId: string | null): ModalBuilder {
 	const category = new ChannelSelectMenuBuilder()
 		.setCustomId(employeeCategoryFieldId)
 		.setChannelTypes(ChannelType.GuildCategory)
 		.setRequired(true)
 		.setMaxValues(1);
 	if (employeeCategoryId) category.setDefaultChannels(employeeCategoryId);
+	const auditor = new RoleSelectMenuBuilder().setCustomId(auditorRoleFieldId).setRequired(false).setMinValues(0).setMaxValues(1);
+	if (auditorRoleId) auditor.setDefaultRoles(auditorRoleId);
 	return new ModalBuilder()
 		.setCustomId(encodeCustomId({ kind: 'settings-modal' }))
 		.setTitle('PayMe settings')
@@ -144,6 +148,10 @@ export function buildSettingsModal(employeeCategoryId: string | null): ModalBuil
 			new LabelBuilder()
 				.setLabel('Employee Channel category')
 				.setDescription(`Where new Employee Channels go. Until you pick one, PayMe uses "${employeesCategoryName}".`)
-				.setChannelSelectMenuComponent(category)
+				.setChannelSelectMenuComponent(category),
+			new LabelBuilder()
+				.setLabel('Auditor role')
+				.setDescription('Can read, but not write in, every PayMe channel. Leave empty for none.')
+				.setRoleSelectMenuComponent(auditor)
 		);
 }

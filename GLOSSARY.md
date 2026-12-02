@@ -32,6 +32,10 @@ _Avoid_: Reviewer, approver, mod
 The server members with Discord's Administrator permission on the server. Leadership is the same across all Jobs. Leadership defines Jobs, hires Employees, sets Minecraft Names, maintains the Rate Schedule and pays Employees for Approved Payment Requests. Leadership can also do everything a Manager can, for every Job, and when hired can request pay under any active Job, whether or not they hold it.
 _Avoid_: Senior Manager, admin, payer, owner
 
+**Auditor**:
+A server member with the role Leadership picks as the Auditor role in PayMe's settings. Auditors can read, but not write in, every channel PayMe keeps: each Employee Channel and its Requests Thread, each Review Channel, and #payouts. Being an Auditor gives no power to review, request or pay. The Auditor role can't also be a Job's Employee or manager role.
+_Avoid_: Observer, viewer, read-only role
+
 ## Work and pay
 
 **Task**:
