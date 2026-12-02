@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	addTask,
 	appropriationDisbursements,
@@ -505,7 +505,10 @@ describe('Spending Category targets', () => {
 		expect(rowsIn(payMe, '2026-11')).toEqual([expect.objectContaining({ targetPercent: null, target: null })]);
 	});
 
+	afterEach(() => vi.useRealTimers());
+
 	it('clears the target of a Category when it is Retired, leaving its earlier months alone', () => {
+		vi.useFakeTimers({ now: november });
 		const payMe = createTestPayMe();
 		created(setAppropriation(payMe, leadership(), '5000', '2026-09'));
 		const grants = created(addSpendingCategory(payMe, leadership(), { name: 'Grants', jobIds: [] }));
