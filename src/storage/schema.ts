@@ -134,7 +134,9 @@ export const payouts = sqliteTable('payouts', {
 	settledAt: text('settled_at'),
 	/** The Idempotency-Key of the payment through the Treasury, recorded before it is sent. */
 	treasuryKey: text('treasury_key'),
-	treasuryPlayerUuid: text('treasury_player_uuid')
+	treasuryPlayerUuid: text('treasury_player_uuid'),
+	/** The Treasury's transaction for the payment, once it answered that it paid. */
+	treasuryTxnId: integer('treasury_txn_id')
 });
 
 export const payoutLines = sqliteTable(

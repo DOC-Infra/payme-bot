@@ -85,6 +85,10 @@ export function clearTreasuryPayment(storage: Storage, number: number): void {
 		.run();
 }
 
+export function recordTreasuryTransaction(storage: Storage, number: number, txnId: number): void {
+	storage.db.update(payouts).set({ treasuryTxnId: txnId }).where(eq(payouts.number, number)).run();
+}
+
 export function selectPayout(storage: Storage, number: number): Payout | null {
 	const row = storage.db.select().from(payouts).where(eq(payouts.number, number)).get();
 	return row ? toPayout(storage, row) : null;

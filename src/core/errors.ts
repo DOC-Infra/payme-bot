@@ -65,7 +65,10 @@ export type PayMeError =
 	| { code: 'payout-recipient-changed'; number: number }
 	| { code: 'treasury-not-set-up' }
 	| { code: 'no-minecraft-uuid'; name: string }
-	| { code: 'treasury-refused'; number: number; reason: string }
+	/** `unresolved`: this was a retry, and the refusal doesn't show whether the earlier payment went through. */
+	| { code: 'treasury-refused'; number: number; reason: string; unresolved?: boolean }
+	/** The Treasury's payroll roster couldn't be set for the payment, so it was never sent. `detail` is for the logs. */
+	| { code: 'treasury-not-ready'; number: number; detail: string }
 	| { code: 'treasury-rate-limited'; number: number; retryAfterSeconds: number | null }
 	/** `detail` says what happened instead of an answer, for the logs. */
 	| { code: 'treasury-unreachable'; number: number; detail?: string }
@@ -215,8 +218,13 @@ export function describeError(error: PayMeError): string {
 			return "PayMe has no Treasury API key, so it can't pay through the Treasury. Run the Pay Command in-game instead.";
 		case 'no-minecraft-uuid':
 			return `PayMe doesn't know the Minecraft UUID of ${error.name} yet, so it can't pay them through the Treasury. Run the Pay Command in-game instead.`;
-		case 'treasury-refused':
-			return `The Treasury refused to pay ${payoutLabel(error.number)}: ${error.reason} Nothing was paid, and it is still Open.`;
+		case 'treasury-refused': {
+			const label = payoutLabel(error.number);
+			if (!error.unresolved) return `The Treasury refused to pay ${label}: ${error.reason} Nothing was paid, and it is still Open.`;
+			return `The Treasury refused the retry of ${label}: ${error.reason} That doesn't show whether the earlier payment went through, so ${label} stays locked. Once that is fixed, press Pay through Treasury again, or Mark paid if the Treasury shows it was paid.`;
+		}
+		case 'treasury-not-ready':
+			return `PayMe couldn't set up the payment of ${payoutLabel(error.number)} with the Treasury, so it sent no payment. Try again in a moment.`;
 		case 'treasury-rate-limited': {
 			const wait = error.retryAfterSeconds ? `in ${error.retryAfterSeconds} seconds` : 'in a minute';
 			return `The Treasury is limiting how often PayMe can pay. Nothing was paid; try ${payoutLabel(error.number)} again ${wait}.`;
