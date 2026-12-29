@@ -4,7 +4,9 @@ Before PayMe asks the Treasury to pay a Payout, it records on the Payout the Ide
 
 ## Consequences
 
-- Leadership can always get out of the lock: the retry settles it either way, and Mark paid settles it once they see in the Treasury that it was paid.
-- A retry relies on the Treasury still remembering the key. The Treasury's docs don't say for how long it does, so after a long outage Leadership should check its payroll payments before retrying.
-- Only an outright refusal unlocks the Payout: a 4xx answer other than 408, 409 or 425, a 429 rate limit included. Anything else, a redirect included, counts as no answer.
+- Leadership can get out of the lock by retrying, or with Mark paid once they see in the Treasury that it was paid.
+- A retry is safe however late it comes. The Treasury keeps every payment's key for good, one per department, and answers a repeat with the first payment (the `pay` method of `DepartmentService` in the Treasury's source, ParadauxIO/hibernia-economy).
+- A 4xx answer to a first payment, other than 408 or 425, is a refusal: nothing was sent before it, so the Payout unlocks. A 5xx, 408, 425, a redirect or no answer at all leaves it locked.
+- A refused retry unlocks the Payout only when the refusal is one the Treasury gives after looking for an earlier payment with the key and finding none: 409 `CONFLICT`, 422 `INSUFFICIENT_FUNDS`, 403 `SPENDING_LIMIT_EXCEEDED`, 403 `AUTHORIZATION_REQUIRED` or 404 `ACCOUNT_NOT_FOUND`. Any other refusal, such as a rejected key or a rate limit, comes before that look, so the Payout stays locked.
+- The Treasury pays a player only the amount its payroll roster holds for them, so PayMe sets that to the Payout's total before each payment. Setting it moves no money and nothing pays from the roster on its own, but it replaces any amount the department had put there for that player.
 - PayMe asks Leadership to confirm the amount, Minecraft Name and UUID before the first payment, and refuses one whose Employee has changed Minecraft Name since the Payout was generated.

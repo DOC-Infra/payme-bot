@@ -131,7 +131,7 @@ PayMe needs no configuration file. Set the bot's token in the environment, eithe
 | Variable | Required | Value |
 |---|---|---|
 | `DISCORD_TOKEN` | yes | The bot token |
-| `TREASURY_API_KEY` | no | A Treasury API key issued in-game with `/treasuryapi`, allowed to pay from the government payroll. With it, each Open Payout gets a **Pay through Treasury** button that, once confirmed, pays the Employee's Minecraft UUID and marks it paid. Without it, Leadership runs each Pay Command in-game. The key moves real money: issue one used only by PayMe, keep it out of version control, and rotate it if it leaks |
+| `TREASURY_API_KEY` | no | A government Treasury API key for the department account that pays Employees, issued in-game with `/treasuryapi government issue`. PayMe sets each paid player's amount on that department's payroll roster. With it, each Open Payout gets a **Pay through Treasury** button that, once confirmed, pays the Employee's Minecraft UUID and marks it paid. Without it, Leadership runs each Pay Command in-game. The key moves real money: issue one used only by PayMe, keep it out of version control, and rotate it if it leaks |
 | `DATA_DIR` | no | Where each server's database is kept, as `<server id>.db`, along with `app.db`. Defaults to `data` in the project root, and to `/data` in the Docker image |
 
 The bot refuses to start without `DISCORD_TOKEN`. Database migrations run automatically for each server's database.

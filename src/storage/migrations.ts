@@ -289,5 +289,9 @@ export const migrations: Migration[] = [
 			ALTER TABLE payouts ADD COLUMN treasury_key TEXT;
 			ALTER TABLE payouts ADD COLUMN treasury_player_uuid TEXT;
 		`
+	},
+	{
+		name: '0022-payout-treasury-transaction',
+		sql: `ALTER TABLE payouts ADD COLUMN treasury_txn_id INTEGER;`
 	}
 ];

@@ -16,6 +16,7 @@ import {
 	payThroughTreasury,
 	checkTreasuryPayment,
 	createPayMe,
+	describeError,
 	hireEmployee,
 	recordRequestsThread,
 	retireJob,
@@ -26,6 +27,7 @@ import {
 	type PayMe,
 	type PayMeError,
 	type Treasury,
+	type TreasuryAnswer,
 	type TreasuryPayment
 } from '../../src/core';
 import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
@@ -445,8 +447,16 @@ describe('Discarding a Payout', () => {
 	});
 });
 
+/** Null is paid as transaction 9001, no answer is unknown, and any other error a refusal that rules out an earlier payment. */
+function toAnswer(answer: PayMeError | TreasuryAnswer | null): TreasuryAnswer {
+	if (!answer) return { outcome: 'paid', txnId: 9001 };
+	if ('outcome' in answer) return answer;
+	if (answer.code === 'treasury-unreachable') return { outcome: 'unknown', error: answer };
+	return { outcome: 'refused', error: answer, rulesOutEarlier: true };
+}
+
 /** A Treasury that keeps each payment it is asked for and answers with each of `answers` in turn, once `release` is called if held. */
-function fakeTreasury(answers: (PayMeError | null)[] = [null], held = false) {
+function fakeTreasury(answers: (PayMeError | TreasuryAnswer | null)[] = [null], held = false) {
 	const payments: TreasuryPayment[] = [];
 	let release = () => {};
 	const gate = held ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
@@ -454,7 +464,7 @@ function fakeTreasury(answers: (PayMeError | null)[] = [null], held = false) {
 		pay: async (payment) => {
 			payments.push(payment);
 			await gate;
-			return answers[Math.min(payments.length, answers.length) - 1];
+			return toAnswer(answers[Math.min(payments.length, answers.length) - 1]);
 		}
 	};
 	return { treasury, payments, release: () => release() };
@@ -483,16 +493,13 @@ describe('Paying a Payout through the Treasury', () => {
 		approved(payMe, alex, mail.id);
 		created(generatePayout(payMe, leadership(), 'user-alex'));
 		const recordedKeys: (string | null)[] = [];
-		const treasury: Treasury = {
-			pay: async () => {
-				recordedKeys.push(getPayout(payMe, 1)!.treasuryKey);
-				return null;
-			}
-		};
-		const { treasury: keeping, payments } = fakeTreasury();
+		const { treasury, payments } = fakeTreasury();
 
 		const paid = await payThroughTreasury(payMe, leadership('user-lin'), 1, 1, {
-			pay: async (payment) => (await treasury.pay(payment)) ?? keeping.pay(payment)
+			pay: (payment) => {
+				recordedKeys.push(getPayout(payMe, 1)!.treasuryKey);
+				return treasury.pay(payment);
+			}
 		});
 
 		expect(payments).toEqual([
@@ -504,10 +511,12 @@ describe('Paying a Payout through the Treasury', () => {
 			}
 		]);
 		expect(recordedKeys).toEqual([payments[0].idempotencyKey]);
-		expect(paid).toMatchObject({ ok: true, value: { state: 'paid', settledBy: 'user-lin' } });
+		expect(paid).toMatchObject({ ok: true, value: { state: 'paid', settledBy: 'user-lin', treasuryTxnId: 9001 } });
 		expect(payMe.requests.load(1)?.state).toBe('paid');
 		const log = paid.ok ? paid.effects.find((effect) => effect.type === 'post-to-requests-thread') : null;
-		expect(log).toMatchObject({ card: { description: expect.stringContaining('Paid by <@user-lin> through the Treasury: **$1,500.25**') } });
+		expect(log).toMatchObject({
+			card: { description: expect.stringContaining('Paid by <@user-lin> through the Treasury, transaction 9001: **$1,500.25**') }
+		});
 	});
 
 	it('uses a different key for every new payment, so a key is never reused if Payout numbers start again', async () => {
@@ -542,6 +551,25 @@ describe('Paying a Payout through the Treasury', () => {
 		expect(payMe.requests.load(1)?.state).toBe('approved');
 		approved(payMe, alex, mail.id);
 		expect(generatePayout(payMe, leadership(), 'user-alex')).toMatchObject({ value: { number: 1, revision: 2 } });
+	});
+
+	it('leaves the Payout changeable after any refusal of a first payment, since nothing was sent before it', async () => {
+		const { payMe } = alexInPayout();
+		const refusal: PayMeError = { code: 'treasury-not-ready', number: 1, detail: 'HTTP 502: ' };
+		const { treasury } = fakeTreasury([{ outcome: 'refused', error: refusal, rulesOutEarlier: false }]);
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toEqual({ ok: false, error: refusal });
+		expect(getPayout(payMe, 1)).toMatchObject({ state: 'open', treasuryKey: null });
+	});
+
+	it('marks the Payout paid without a transaction when the Treasury names none', async () => {
+		const { payMe } = alexInPayout();
+
+		const paid = await payThroughTreasury(payMe, leadership('user-lin'), 1, 1, fakeTreasury([{ outcome: 'paid', txnId: null }]).treasury);
+
+		expect(paid).toMatchObject({ ok: true, value: { state: 'paid', treasuryTxnId: null } });
+		const log = paid.ok ? paid.effects.find((effect) => effect.type === 'post-to-requests-thread') : null;
+		expect(log).toMatchObject({ card: { description: expect.stringContaining('Paid by <@user-lin> through the Treasury: **$1,000**') } });
 	});
 
 	it('refuses without asking the Treasury when there is none, the Payout was updated, or the actor is not Leadership', async () => {
@@ -638,7 +666,21 @@ describe('A payment through the Treasury that got no answer', () => {
 		expect(markPayoutPaid(payMe, leadership(), 1, 1)).toMatchObject({ ok: true, value: { state: 'paid' } });
 	});
 
-	it('unlocks the Payout when a retry is refused, since the Treasury then never paid it', async () => {
+	it('stays locked when a retry is refused without the Treasury having looked for the earlier payment', async () => {
+		const { payMe } = alexInPayout();
+		const refusal: PayMeError = { code: 'treasury-refused', number: 1, reason: 'Invalid token (INVALID_TOKEN).' };
+		const { treasury } = fakeTreasury([unreachable, { outcome: 'refused', error: refusal, rulesOutEarlier: false }]);
+		await payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+
+		const retried = await payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+
+		expect(retried).toEqual({ ok: false, error: { ...refusal, unresolved: true } });
+		expect(!retried.ok && describeError(retried.error)).toContain('P-1 stays locked');
+		expect(getPayout(payMe, 1)?.treasuryKey).not.toBeNull();
+		expect(discardPayout(payMe, leadership(), 1, 1)).toMatchObject({ error: { code: 'treasury-payment-unresolved' } });
+	});
+
+	it('unlocks the Payout when a retry is refused after the Treasury looked for the earlier payment and found none', async () => {
 		const { payMe } = alexInPayout();
 		const refusal: PayMeError = { code: 'treasury-refused', number: 1, reason: 'Insufficient funds (INSUFFICIENT_FUNDS).' };
 		const { treasury } = fakeTreasury([unreachable, refusal]);

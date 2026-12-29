@@ -128,7 +128,7 @@ The in-game command, in the form `/gov payout GovCommerce <to> <amount> [reason]
 _Avoid_: Payment, transfer
 
 **Treasury**:
-DemocracyCraft's economy API. When PayMe has a Treasury API key, Leadership can pay an Open Payout through it from the government payroll to the Employee's Minecraft UUID instead of running its Pay Command, which marks the Payout paid. If the Treasury gives no answer, the Payout stays locked, with its Pay Command withheld, until a retry of the same payment is answered or Leadership marks it paid (ADR 0004).
+DemocracyCraft's economy API. When PayMe has a Treasury API key, Leadership can pay an Open Payout through it from the government payroll to the Employee's Minecraft UUID instead of running its Pay Command, which marks the Payout paid and records the Treasury's transaction. PayMe first sets the player's amount on the department's payroll roster to the Payout's total, as the Treasury only pays the amount the roster holds. If the Treasury gives no answer, the Payout stays locked, with its Pay Command withheld, until a retry of the same payment is answered or Leadership marks it paid (ADR 0004).
 _Avoid_: Bank, economy plugin
 
 ## Appropriation and spending

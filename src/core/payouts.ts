@@ -3,6 +3,7 @@ import {
 	clearTreasuryPayment,
 	insertPayout,
 	recordTreasuryPayment,
+	recordTreasuryTransaction,
 	replaceOpenPayout,
 	selectOpenPayout,
 	selectPayout,
@@ -60,6 +61,8 @@ export interface Payout {
 	/** The Idempotency-Key of its payment through the Treasury, from just before it was sent. */
 	treasuryKey: string | null;
 	treasuryPlayerUuid: string | null;
+	/** The Treasury's transaction for the payment, when it paid the Payout and said which. */
+	treasuryTxnId: number | null;
 }
 
 export interface Owed {
@@ -275,12 +278,19 @@ function writePayout(payMe: PayMe, actor: Actor, owing: Owing, employeeUserId: s
 
 /** The government payroll of the Treasury, which pays a player from the department's account. */
 export interface Treasury {
-	/**
-	 * Null once the player is paid. `treasury-unreachable` means it is unknown whether they were; any other error means they were not.
-	 * Paying again with the same `idempotencyKey` does not pay twice.
-	 */
-	pay(payment: TreasuryPayment): Promise<PayMeError | null>;
+	/** Paying again with the same `idempotencyKey` does not pay twice: the Treasury answers with the first payment. */
+	pay(payment: TreasuryPayment): Promise<TreasuryAnswer>;
 }
+
+export type TreasuryAnswer =
+	| { outcome: 'paid'; txnId: number | null }
+	/**
+	 * This request paid nothing. With `rulesOutEarlier`, the Treasury also looked for an earlier payment with the same
+	 * `idempotencyKey` and found none.
+	 */
+	| { outcome: 'refused'; error: PayMeError; rulesOutEarlier: boolean }
+	/** There was no clear answer, so the player may or may not have been paid. */
+	| { outcome: 'unknown'; error: PayMeError };
 
 export interface TreasuryPayment {
 	number: number;
@@ -333,23 +343,30 @@ export async function payThroughTreasury(
 	const plan = checkTreasuryPayment(payMe, actor, number, revision, treasury);
 	if (!plan.ok) return plan;
 	if (!treasury) return fail({ code: 'treasury-not-set-up' });
-	const { payout, playerUuid } = plan.value;
+	const { payout, playerUuid, retry } = plan.value;
 	// A random part keeps a key from being reused if Payout numbers start again, such as with a new database.
 	const idempotencyKey = payout.treasuryKey ?? `PayMe-${payoutLabel(number)}-r${revision}-${randomUUID()}`;
 	if (!payout.treasuryKey && !recordTreasuryPayment(payMe.storage, number, idempotencyKey, playerUuid)) return notOpen(payMe, number);
 
 	payMe.payingPayouts.add(number);
-	let error: PayMeError | null;
+	let answer: TreasuryAnswer;
 	try {
-		error = await treasury.pay({ number, playerUuid, amount: plainAmount(payout.total), idempotencyKey });
+		answer = await treasury.pay({ number, playerUuid, amount: plainAmount(payout.total), idempotencyKey });
 	} catch (thrown) {
-		error = { code: 'treasury-unreachable', number, detail: String(thrown) };
+		answer = { outcome: 'unknown', error: { code: 'treasury-unreachable', number, detail: String(thrown) } };
 	} finally {
 		payMe.payingPayouts.delete(number);
 	}
-	if (!error) return settlePaid(payMe, actor, number, revision, ' through the Treasury');
-	if (error.code !== 'treasury-unreachable') clearTreasuryPayment(payMe.storage, number);
-	return fail(error);
+	if (answer.outcome === 'paid') return settlePaid(payMe, actor, number, revision, { txnId: answer.txnId });
+	if (answer.outcome === 'unknown') return fail(answer.error);
+	// A refused retry only settles the earlier payment that got no answer when the Treasury looked for it and found none.
+	if (retry && !answer.rulesOutEarlier) return fail(stillUnresolved(answer.error));
+	clearTreasuryPayment(payMe.storage, number);
+	return fail(answer.error);
+}
+
+function stillUnresolved(error: PayMeError): PayMeError {
+	return error.code === 'treasury-refused' ? { ...error, unresolved: true } : error;
 }
 
 function isUuid(text: string): boolean {
@@ -360,15 +377,19 @@ function isUuid(text: string): boolean {
 export function markPayoutPaid(payMe: PayMe, actor: Actor, number: number, revision: number): Outcome<Payout> {
 	const refused = requireLeadership(payMe, actor);
 	if (refused) return refused;
-	return settlePaid(payMe, actor, number, revision, '');
+	return settlePaid(payMe, actor, number, revision, null);
 }
 
-function settlePaid(payMe: PayMe, actor: Actor, number: number, revision: number, how: string): Outcome<Payout> {
+/** `treasury` is the Treasury's answer when it paid the Payout, or null when Leadership marks it paid. */
+function settlePaid(payMe: PayMe, actor: Actor, number: number, revision: number, treasury: { txnId: number | null } | null): Outcome<Payout> {
 	const { storage } = payMe;
 	return storage.transaction(() => {
 		const stale = staleRevision(payMe, number, revision);
 		if (stale) return stale;
 		if (!settlePayout(storage, number, 'paid', actor.userId)) return notOpen(payMe, number);
+		if (treasury?.txnId) recordTreasuryTransaction(storage, number, treasury.txnId);
+		const transaction = treasury?.txnId ? `, transaction ${treasury.txnId}` : '';
+		const how = treasury ? ` through the Treasury${transaction}` : '';
 
 		const payout = getPayout(payMe, number)!;
 		const effects: Effect[] = payout.lines.map((line) => {

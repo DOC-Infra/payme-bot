@@ -13,10 +13,10 @@ export function treasuryFor(guildId: string, actorUserId: string): Treasury | nu
 		pay: async (payment) => {
 			const what = `${payoutLabel(payment.number)} of ${payment.amount} to ${payment.playerUuid} on server ${guildId} for ${actorUserId}, key ${payment.idempotencyKey}`;
 			container.logger.info(`Treasury: paying ${what}`);
-			const error = await treasury.pay(payment);
-			if (error) container.logger.warn(`Treasury: not paid ${what}: ${JSON.stringify(error)}`);
-			else container.logger.info(`Treasury: paid ${what}`);
-			return error;
+			const answer = await treasury.pay(payment);
+			if (answer.outcome === 'paid') container.logger.info(`Treasury: paid ${what}, transaction ${answer.txnId}`);
+			else container.logger.warn(`Treasury: not paid ${what}: ${JSON.stringify(answer)}`);
+			return answer;
 		}
 	};
 }
