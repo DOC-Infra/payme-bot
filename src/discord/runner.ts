@@ -234,11 +234,22 @@ const handlers: Handlers = {
 	},
 	'post-round': async (effect, context) => carryOutRound(effect, roundPoster(context), context.payMe.requests),
 	'update-review-copies': async (effect, context) => {
-		const components = reviewRow(entryLink(context, effect.requestNumber, effect.round));
+		const content = {
+			content: null,
+			embeds: toEmbeds(effect.card),
+			components: reviewRow(entryLink(context, effect.requestNumber, effect.round)),
+			allowedMentions: { parse: [] }
+		};
+		// The copy the reviewer pressed is edited first, through their interaction. An edit by ID waits its turn behind every other edit
+		// in the Review Channel, which Discord limits to a few every few seconds, so it would show many decisions made at once ever later.
+		const pressed = pressedMessageId(context.interaction);
+		const own = effect.messages.find((copy) => copy.messageId === pressed);
+		if (own) await context.interaction?.editReply(content);
 		for (const copy of effect.messages) {
+			if (copy === own) continue;
 			const channel = await container.client.channels.fetch(copy.channelId);
 			if (!channel?.isTextBased()) throw new Error(`Review Channel ${copy.channelId} is not a text channel`);
-			await channel.messages.edit(copy.messageId, { content: null, embeds: toEmbeds(effect.card), components, allowedMentions: { parse: [] } });
+			await channel.messages.edit(copy.messageId, content);
 		}
 	},
 	'show-payout': async (effect, { interaction }) => {
@@ -351,6 +362,13 @@ export async function acknowledge(interaction: ButtonInteraction | ModalSubmitIn
 		return;
 	}
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+}
+
+/** The message whose button the member pressed, if the interaction was acknowledged for that message to show the result. */
+function pressedMessageId(interaction: RepliableInteraction | null): string | null {
+	if (!interaction || !acknowledged.has(interaction)) return null;
+	if (interaction.isMessageComponent()) return interaction.message.id;
+	return interaction.isModalSubmit() && interaction.isFromMessage() ? interaction.message.id : null;
 }
 
 /** Replies with the failure, or runs the effects in `guildId`'s server: the interaction's own unless it is filed elsewhere. */
