@@ -27,7 +27,7 @@ export function treasuryConfirmation({ payout, playerUuid, retry }: TreasuryPlan
 	const amount = formatAmount(payout.total);
 	const content = retry
 		? `Retry paying ${label}, **${amount}** to **${payout.minecraftName}** (\`${playerUuid}\`), through the Treasury? It is the same payment as before, so the Treasury won't pay it twice.`
-		: `Pay ${label}, **${amount}** to **${payout.minecraftName}** (\`${playerUuid}\`), from the government payroll through the Treasury? Don't if its Pay Command has already been run in-game.`;
+		: `Pay ${label}, **${amount}** to **${payout.minecraftName}** (\`${playerUuid}\`), through the Treasury? Don't if its Pay Command has already been run in-game.`;
 	const confirm = button(
 		{ action: 'confirm-treasury', payoutNumber: payout.number, revision: payout.revision },
 		`Pay ${amount}`,

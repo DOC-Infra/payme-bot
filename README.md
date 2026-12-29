@@ -5,9 +5,9 @@ PayMe is a Discord bot that takes each Payment Request from submission to paymen
 1. An Employee submits a Payment Request with `/request`, choosing one Task and attaching Evidence.
 2. A Manager of the request's Job approves it, rejects it (sends it back for changes) or denies it.
 3. Leadership generates Payouts from the dashboard in #payouts, which locks in the current Rates. PayMe then shows a Pay Command for each one to paste into Minecraft.
-4. Leadership runs each command in-game and marks its Payout paid.
+4. Leadership runs each command in-game and marks its Payout paid. With a Treasury API key, Leadership can instead press **Pay through Treasury** and PayMe pays the Payout itself.
 
-Every step is logged in the Employee's Requests Thread, which is the permanent record. PayMe never moves money itself.
+Every step is logged in the Employee's Requests Thread, which is the permanent record. PayMe moves no money unless you give it a Treasury API key: see [Paying through the Treasury](#paying-through-the-treasury).
 
 Vocabulary follows [GLOSSARY.md](GLOSSARY.md). Design decisions are in [docs/adr/](docs/adr/), and the full spec is GitHub issue #1.
 
@@ -92,7 +92,7 @@ PayMe keeps a category called **Payment Review**, finding it by name (any capita
 
 PayMe pins a dashboard in #payouts. It shows how many requests are pending review and what is owed for each Job, every Open Payout waiting to be marked paid, and what is left in each Open Project, and it updates a couple of seconds after anything changes. Everything it opens is private to whoever pressed it:
 
-- **Generate Payouts** generates a Payout for every Employee who is owed something, then shows each one with its Pay Command and Mark paid and Discard buttons. An Employee who already has an Open Payout keeps its number, and it is updated to take in anything owed since and the current Rates. Run the Pay Command from the latest version only: Mark paid and Discard on a message showing an older version are refused. Requested Disbursements are listed after the Payouts, by Spending Category, each with a button that opens it with its Pay Command.
+- **Generate Payouts** generates a Payout for every Employee who is owed something, then shows each one with its Pay Command and Mark paid and Discard buttons. An Employee who already has an Open Payout keeps its number, and it is updated to take in anything owed since and the current Rates. Run the Pay Command from the latest version only: Mark paid and Discard on a message showing an older version are refused. With a Treasury API key, each Open Payout also has a Pay through Treasury button: see [Paying through the Treasury](#paying-through-the-treasury). Requested Disbursements are listed after the Payouts, by Spending Category, each with a button that opens it with its Pay Command.
 - **Projects** opens the same view as `/project list`.
 - **Jobs** lists every Job, with a menu to open one and a New Job button that asks for its name and Employee role. An open Job has Edit, Manager roles, and Retire, which asks you to confirm.
 - **Tasks** shows the Rate Schedule with a menu to pick a Job, then one of that Job's Tasks. New Task asks for the name, Rate, Jobs, and whether requests need a link or file and notes. An open Task has Edit (Rate and requirements), Jobs and Retire, and a Retired one has Jobs and Restore.
@@ -100,6 +100,127 @@ PayMe pins a dashboard in #payouts. It shows how many requests are pending revie
 - The member picker below the buttons opens the request form for that Employee, as with **Request payment for**.
 
 PayMe finds its pinned dashboard again on restart, and posts a new one if it was deleted or unpinned.
+
+## Paying through the Treasury
+
+By default Leadership pays each Payout by running its Pay Command in Minecraft. With a Treasury API key, PayMe can also pay a Payout itself, as a transfer from one government department account to the Employee, through the [Treasury REST API](https://api.democracycraft.net/economy/v3/api-docs) (`POST /api/v1/transfers/to-player`). This is optional: without `TREASURY_API_KEY` no Treasury button is shown and nothing in this section applies.
+
+The key moves real money. Read this whole section before setting it.
+
+### Get the API key
+
+PayMe pays from the account its key belongs to, so it needs a **government** key for the department account Employees are paid from. Don't give it a personal key, which would pay from its owner's own account. A business key is refused. PayMe has one key, so every server it is in pays from that one account.
+
+1. Ask the Minecraft server's staff to confirm that government API keys are turned on, that you have the `treasuryapi.government.issue` permission, and that you are a member or authorizer of the department account.
+2. Get the department account's numeric Treasury account ID from an administrator.
+3. In Minecraft, run `/treasuryapi government issue <account id>`. Check the account on the receipt, then click the token to copy it. It is shown once. Note the **key ID** as well: you need it to replace or revoke the key.
+4. Check the key without moving money. This should answer 200 with `"keyType":"GOVERNMENT"` and the department's `accountId`:
+
+```sh
+curl -sS -H "Authorization: Bearer $TREASURY_API_KEY" https://api.democracycraft.net/economy/api/v1/auth/me
+```
+
+An account that needs an in-game authorizer for its payments can't be paid from through the API: the Treasury refuses with `AUTHORIZATION_REQUIRED`.
+
+### Give it to PayMe
+
+Set `TREASURY_API_KEY` wherever `DISCORD_TOKEN` is set, then restart PayMe. An empty value counts as no key.
+
+```sh
+echo 'TREASURY_API_KEY=your-treasury-token' >> src/.env.local     # from source
+docker run ... -e TREASURY_API_KEY=your-treasury-token ...        # Docker
+```
+
+For Docker Compose, see [With Docker Compose](#with-docker-compose).
+
+Looking after the key:
+
+| Situation | What to do |
+|---|---|
+| Keeping it safe | Anyone holding the token can pay from the department account. Issue a key that only PayMe uses, keep it out of version control, screenshots and chat, and ask staff to set a per-payment and a daily spending limit on it |
+| It expires | A token lasts 180 days, and PayMe does not renew it. Before then, run `/treasuryapi government reissue <key id>` in Minecraft, set the new token and restart PayMe. An expired token only gets payments refused with `TOKEN_EXPIRED`; Payouts stay Open |
+| It leaked, or PayMe no longer needs it | Run `/treasuryapi government revoke <key id>`, which is permanent, and remove `TREASURY_API_KEY`. Issue a new key if PayMe still needs one |
+| Whoever issued it leaves the department | The key keeps working until it is revoked, unless staff have turned on the key owner check, which refuses it with `KEY_OWNER_NO_ACCESS`. Revoke it and issue a new one |
+
+### How a Payout is paid
+
+1. **Generate Payouts** shows each Open Payout with a **Pay through Treasury** button beside Mark paid and Discard.
+2. Pressing it pays nothing yet. PayMe asks you to confirm the amount, the Minecraft Name and the Minecraft UUID the money will go to.
+3. Pressing **Pay $…** sends one transfer of the Payout's total from the department account to that player's personal account, with the memo `PayMe P-12`, the same as the Pay Command's reason.
+4. Once the Treasury answers that it paid, PayMe marks the Payout paid, saves the Treasury's transaction number on it, and logs "Paid by @you through the Treasury, transaction 123" in the Employee's Requests Thread.
+
+Things to know:
+
+- The Pay Command is still shown. Pay each Payout one way only: through the Treasury, or with its Pay Command and then Mark paid. Doing both pays the Employee twice.
+- Only Leadership can pay, and only from the latest version of a Payout, as with Mark paid.
+- The transfer appears in the Treasury's ledger with the memo `PayMe P-12` and the transaction number PayMe logs.
+- The Treasury allows a government key 30 transfers a minute. Past that, PayMe says how long to wait.
+- Disbursements are not paid through the Treasury. They keep their Pay Command.
+
+### When a payment doesn't go through
+
+PayMe tells whoever pressed the button, privately. Nothing is retried for you.
+
+| PayMe says | What happened | What to do |
+|---|---|---|
+| The Treasury refused to pay P-12: *reason* | Nothing was paid. The Payout is Open and unchanged | Fix the reason, then pay again. See the reasons below |
+| The Treasury is limiting how often PayMe can pay | Nothing was paid | Wait as long as it says, then pay again |
+| PayMe got no answer from the Treasury | The Treasury timed out or failed, so P-12 may or may not have been paid. It is now locked | See [Locked Payouts](#locked-payouts) |
+| PayMe doesn't know the Minecraft UUID of … | The Employee was hired before PayMe recorded UUIDs and the lookup hasn't succeeded | Link the Employee again with their Minecraft Name, or use the Pay Command |
+| The Employee's Minecraft Name has changed since P-12 was generated | The Payout names the old account | Press Generate Payouts to update it, then pay it |
+
+Reasons the Treasury gives when it refuses:
+
+| Reason | Meaning |
+|---|---|
+| `INSUFFICIENT_FUNDS` | The department account can't cover the Payout |
+| `SPENDING_LIMIT_EXCEEDED` | The Payout is over the key's per-payment limit, or over what is left of its daily limit, which resets at midnight UTC |
+| `AUTHORIZATION_REQUIRED` | The department account, or the player's, needs an in-game authorizer, so the API can't pay it. Use the Pay Command |
+| `ACCOUNT_NOT_FOUND` | The Treasury has no personal account for that Minecraft UUID: the player has never joined, or the UUID is wrong. Or the department account is archived |
+| `INVALID_BODY`, naming `fromAccountId` | The key is a business key. Use a government key |
+| `TOKEN_EXPIRED`, `TOKEN_REVOKED`, `INVALID_TOKEN` | The key needs replacing. See [Give it to PayMe](#give-it-to-payme) |
+| `KEY_OWNER_NO_ACCESS` | Whoever issued the key can no longer spend from the account |
+| `FEATURE_DISABLED` | Staff have paused government API keys. Wait, or use the Pay Command |
+
+### Locked Payouts
+
+PayMe records each payment on the Payout before sending it. If the Treasury then gives no clear answer, the money may have moved without PayMe hearing of it, so the Payout is locked until that is settled ([ADR 0004](docs/adr/0004-treasury-payment-recorded-before-sending.md)). The lock is kept in the database, so it survives a restart. While a Payout is locked:
+
+- Generate Payouts shows it unchanged. Anything owed since waits for the Employee's next Payout.
+- Discard is refused, and its Pay Command is hidden so nobody pays it a second way.
+
+There are two ways out:
+
+- **Pay through Treasury** again. PayMe repeats the same transfer to the same player with the same key, and the Treasury, which keeps the key of every transfer, answers with the first one instead of paying twice. This is safe however much later you do it.
+- **Mark paid**, once the Treasury shows the transfer went through. Look for the memo `PayMe P-12` in the department account's transactions, using the `accountId` that `/api/v1/auth/me` gives:
+
+```sh
+curl -sS -H "Authorization: Bearer $TREASURY_API_KEY" https://api.democracycraft.net/economy/api/v1/accounts/<account id>/transactions
+```
+
+A retry that the Treasury refuses unlocks the Payout only when the refusal shows the first transfer never happened: `INSUFFICIENT_FUNDS`, `SPENDING_LIMIT_EXCEEDED` or `AUTHORIZATION_REQUIRED`. Any other refusal, such as an expired key or a rate limit, comes before the Treasury looks for the first transfer and leaves the Payout locked: fix that and retry.
+
+PayMe first paid through the Treasury's payroll, and a Payout locked back then can't be retried: a transfer wouldn't recognise the payroll payment's key and could pay twice, so PayMe refuses and says so. If the Treasury's payroll payments (`GET /api/v1/government/payroll/payments`) show it was paid, press Mark paid. If they don't, stop PayMe and unlock it in that server's database, `<DATA_DIR>/<server id>.db`:
+
+```sql
+UPDATE payouts SET treasury_key = NULL, treasury_player_uuid = NULL WHERE number = 12 AND state = 'open';
+```
+
+### Logs
+
+PayMe logs every payment it attempts and the Treasury's answer, with the Payout, amount, Minecraft UUID, server, who pressed the button and the payment's key. The API key is never logged.
+
+```text
+INFO  - Treasury: paying P-12 of 1500.25 to 069a79f4-… on server 6996… for 6906…, key PayMe-transfer-P-12-r1-ee7c…
+INFO  - Treasury: paid P-12 of 1500.25 to 069a79f4-… on server 6996… for 6906…, key PayMe-transfer-P-12-r1-ee7c…, transaction 48213
+WARN  - Treasury: not paid P-12 …: {"outcome":"refused","error":{"code":"treasury-refused","number":12,"reason":"Source account has insufficient funds. (INSUFFICIENT_FUNDS)."},"rulesOutEarlier":true}
+```
+
+When PayMe got no clear answer, the line's `detail` holds the HTTP status and the start of the Treasury's reply, or the network error.
+
+### Before the first real Payout
+
+On a test server, add a Task with Rate `1`, hire yourself, request and approve it, generate the Payout and pay it through the Treasury. Then do the same for a Bedrock player, whose Minecraft Name starts with a dot: PayMe pays their Floodgate UUID. Check each arrived in-game and in the department account's transactions, as above.
 
 ## Discord setup
 
@@ -131,10 +252,12 @@ PayMe needs no configuration file. Set the bot's token in the environment, eithe
 | Variable | Required | Value |
 |---|---|---|
 | `DISCORD_TOKEN` | yes | The bot token |
-| `TREASURY_API_KEY` | no | A government Treasury API key for the department account that pays Employees, issued in-game with `/treasuryapi government issue`. PayMe sets each paid player's amount on that department's payroll roster. With it, each Open Payout gets a **Pay through Treasury** button that, once confirmed, pays the Employee's Minecraft UUID and marks it paid. Without it, Leadership runs each Pay Command in-game. The key moves real money: issue one used only by PayMe, keep it out of version control, and rotate it if it leaks |
+| `TREASURY_API_KEY` | no | A government Treasury API key for the department account Employees are paid from. With it, Leadership can pay each Open Payout through the Treasury; without it, only with its Pay Command. It moves real money: see [Paying through the Treasury](#paying-through-the-treasury) |
 | `DATA_DIR` | no | Where each server's database is kept, as `<server id>.db`, along with `app.db`. Defaults to `data` in the project root, and to `/data` in the Docker image |
 
-The bot refuses to start without `DISCORD_TOKEN`. Database migrations run automatically for each server's database.
+The bot refuses to start without `DISCORD_TOKEN`. Database migrations run automatically for each server's database, the first time PayMe opens it after an update.
+
+Before going back to a version of PayMe from before it could pay through the Treasury, settle every [locked Payout](#locked-payouts): that version doesn't know about the lock, and would show the Pay Command of a Payout that may already be paid.
 
 ```sh
 pnpm watch:start   # development: rebuild and restart on change
@@ -152,7 +275,7 @@ docker run -d --name payme --restart unless-stopped \
   ghcr.io/doc-infra/payme-bot:latest
 ```
 
-Keep `/data` on a volume: it holds every server's database and `app.db`, so they survive new images. Back it up. PayMe only connects out to Discord, so the container needs no published port. The image runs as the unprivileged `node` user. Tags are `latest` for `main`, `1.2.0` and `1.2` for version tags, and `sha-<commit>` for every build. To build the image yourself, run `docker build -t payme .`.
+Keep `/data` on a volume: it holds every server's database and `app.db`, so they survive new images. Back it up. PayMe only connects out, to Discord, to Mojang and GeyserMC to look up Minecraft UUIDs, and to the Treasury when it has a key, so the container needs no published port. Add `-e TREASURY_API_KEY=your-treasury-token` to [pay through the Treasury](#paying-through-the-treasury). The image runs as the unprivileged `node` user. Tags are `latest` for `main`, `1.2.0` and `1.2` for version tags, and `sha-<commit>` for every build. To build the image yourself, run `docker build -t payme .`.
 
 If the package is private, which is the default for an organisation's images, log in before pulling with `docker login ghcr.io`, using a personal access token with the `read:packages` scope.
 
@@ -167,6 +290,7 @@ services:
     restart: unless-stopped
     environment:
       DISCORD_TOKEN: ${DISCORD_TOKEN}
+      TREASURY_API_KEY: ${TREASURY_API_KEY:-}   # optional
     volumes:
       - payme-data:/data
 
@@ -174,7 +298,7 @@ volumes:
   payme-data:
 ```
 
-Put the token in a `.env` file next to it, which Compose reads for `${DISCORD_TOKEN}`. Keep that file out of version control.
+Put the token in a `.env` file next to it, which Compose reads for `${DISCORD_TOKEN}`. To [pay through the Treasury](#paying-through-the-treasury), add a `TREASURY_API_KEY=your-treasury-token` line to it. Keep that file out of version control.
 
 ```sh
 echo 'DISCORD_TOKEN=your-token' > .env
@@ -198,9 +322,10 @@ Code layout:
 - `src/core/` is the PayMe domain core and has no Discord imports. Each operation takes the acting member as plain data and returns an outcome describing the Discord effects to carry out, or a typed error.
 - `src/storage/` holds the Drizzle schema (`schema.ts`), the queries built on it, and the versioned SQL migrations. A schema change needs both a new migration and a matching edit to `schema.ts`. Each server's database uses these; `app.ts` is the separate app-wide database of users' home servers.
 - `src/discord/` contains the runner, which carries out effects in the right server, plus shared Discord helpers: `servers.ts` opens each server's database, `serverSetup.ts` prepares a server when PayMe starts or joins it, and the dashboard, Rates Channel, management forms and home servers each have their own module.
+- `src/lib/` holds the clients for services outside Discord: `minecraft.ts` looks up Minecraft UUIDs, and `treasury.ts` is the Treasury's transfer API. The core reaches the Treasury only through the `Treasury` interface it defines, so tests pass a fake one.
 - `src/commands/`, `src/interaction-handlers/` and `src/listeners/` are thin Sapphire pieces that call the core.
 
-Tests in `tests/core/` exercise the core through its public operations against an in-memory database. Tests in `tests/discord/` cover the parts of the Discord layer that need no connection: custom IDs, choosing a home server, and every form passing Discord's own limits. The rest of the Discord layer has no automated tests, so check it by hand on a test server.
+Tests in `tests/core/` exercise the core through its public operations against an in-memory database. Tests in `tests/lib/` run the outside clients against a fake `fetch`, so no test calls Mojang, GeyserMC or the Treasury. Tests in `tests/discord/` cover the parts of the Discord layer that need no connection: custom IDs, choosing a home server, and every form passing Discord's own limits. The rest of the Discord layer has no automated tests, so check it by hand on a test server.
 
 GitHub Actions runs typecheck, lint and tests on every push and pull request, then builds the Docker image (see `.github/workflows/image.yml`).
 
