@@ -7,6 +7,7 @@ import { checkEmployeeChannel } from '../discord/botPermissions';
 import { decodeCustomId } from '../discord/customIds';
 import { minecraftFieldId } from '../discord/hireModal';
 import { runAsActor } from '../discord/runner';
+import { lookUpMinecraftAccount } from '../lib/minecraft';
 
 @ApplyOptions<InteractionHandler.Options>({
 	interactionHandlerType: InteractionHandlerTypes.ModalSubmit
@@ -18,7 +19,9 @@ export class ModalHandler extends InteractionHandler {
 		const minecraftName = interaction.fields.getTextInputValue(minecraftFieldId).trim();
 		await runAsActor(interaction, { code: 'not-permitted' }, async (actor, payMe) => {
 			const unusable = await checkEmployeeChannel(interaction.guildId!, channelId);
-			return unusable ?? linkEmployee(payMe, actor, linked, minecraftName, channelId);
+			if (unusable) return unusable;
+			const account = await lookUpMinecraftAccount(minecraftName);
+			return account.ok ? linkEmployee(payMe, actor, linked, account.value, channelId) : account;
 		});
 	}
 

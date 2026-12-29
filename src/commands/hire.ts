@@ -1,10 +1,10 @@
 import { ApplyOptions } from '@sapphire/decorators';
 import { Command } from '@sapphire/framework';
 import { MessageFlags, InteractionContextType } from 'discord.js';
-import { hireEmployee } from '../core';
+import { checkHire, hireEmployee } from '../core';
 import { memberToActor } from '../discord/actor';
 import { runAsActor } from '../discord/runner';
-import { payMeOf } from '../discord/servers';
+import { lookUpMinecraftAccount } from '../lib/minecraft';
 
 @ApplyOptions<Command.Options>({
 	description: 'Hire a member as an Employee (Leadership only)'
@@ -25,6 +25,11 @@ export class UserCommand extends Command {
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		const hiree = memberToActor(interaction.options.getUser('user', true).id, interaction.options.getMember('user'));
 		const minecraftName = interaction.options.getString('minecraft', true);
-		await runAsActor(interaction, { code: 'not-permitted' }, (actor) => hireEmployee(payMeOf(interaction), actor, hiree, minecraftName));
+		await runAsActor(interaction, { code: 'not-permitted' }, async (actor, payMe) => {
+			const refused = checkHire(payMe, actor, hiree);
+			if (refused) return refused;
+			const account = await lookUpMinecraftAccount(minecraftName);
+			return account.ok ? hireEmployee(payMe, actor, hiree, account.value) : account;
+		});
 	}
 }

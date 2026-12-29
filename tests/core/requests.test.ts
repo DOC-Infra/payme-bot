@@ -26,7 +26,7 @@ import {
 	type RoundPoster,
 	type RequestForm
 } from '../../src/core';
-import { createTestPayMe, leadership, member, recordingRecorder } from '../support/payme';
+import { createTestPayMe, leadership, member, recordingRecorder, minecraftAccount } from '../support/payme';
 
 const screenshot = { name: 'proof.png', url: 'https://cdn.example/proof.png' };
 
@@ -63,7 +63,7 @@ function task(payMe: PayMe, name: string, ...jobIds: number[]) {
 }
 
 function hire(payMe: PayMe, userId: string) {
-	created(hireEmployee(payMe, leadership(), member(userId), 'Alex_42'));
+	created(hireEmployee(payMe, leadership(), member(userId), minecraftAccount('Alex_42')));
 	recordRequestsThread(payMe, userId, { channelId: `channel-${userId}`, pinnedMessageId: `pin-${userId}`, threadId: `thread-${userId}` });
 }
 
@@ -434,7 +434,7 @@ describe('Submitting a Payment Request', () => {
 	it("refuses until the Employee's Requests Thread exists", () => {
 		const payMe = createTestPayMe();
 		const parcel = task(payMe, 'Deliver Parcel', job(payMe, 'Courier').id);
-		created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
+		created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
 
 		expect(requestForm(payMe, member('user-alex', 'role-courier'))).toEqual({ ok: false, error: { code: 'no-requests-thread' } });
 		expect(
@@ -784,7 +784,7 @@ describe('Requesting payment on behalf of an Employee', () => {
 
 	it('says when the member is not an Employee or has no Requests Thread', () => {
 		const { payMe, courierManager } = courierAndMiner();
-		created(hireEmployee(payMe, leadership(), member('user-jo'), 'Jo_7'));
+		created(hireEmployee(payMe, leadership(), member('user-jo'), minecraftAccount('Jo_7')));
 
 		expect(requestForm(payMe, courierManager, null, member('user-kim', 'role-courier'))).toEqual({
 			ok: false,

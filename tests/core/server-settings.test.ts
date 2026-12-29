@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { auditorRoleId, changeSettings, createJob, employeeCategoryId, linkEmployee, setManagerRoles } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const staff = { employeeCategoryId: 'category-staff', auditorRoleId: null };
 
@@ -31,7 +31,7 @@ describe('The Auditor role', () => {
 		const payMe = createTestPayMe();
 		createJob(payMe, leadership(), { name: 'Courier', employeeRoleId: 'role-courier', reviewChannelId: 'channel-review' });
 		setManagerRoles(payMe, leadership(), 1, ['role-courier-manager'], []);
-		linkEmployee(payMe, leadership(), member('user-alex', 'role-courier'), 'Alex_42', 'channel-alex');
+		linkEmployee(payMe, leadership(), member('user-alex', 'role-courier'), minecraftAccount('Alex_42'), 'channel-alex');
 		return payMe;
 	}
 

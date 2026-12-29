@@ -12,7 +12,7 @@ import {
 	type Outcome,
 	type PayMe
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 function created<T>(outcome: Outcome<T>): T {
 	if (!outcome.ok) throw new Error(`Expected success, got ${outcome.error.code}`);
@@ -23,7 +23,7 @@ describe('Hiring', () => {
 	it('lets Leadership hire a member, creating an Employee Channel visible to the Employee and Leadership', () => {
 		const payMe = createTestPayMe();
 
-		const outcome = hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42');
+		const outcome = hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42'));
 
 		expect(outcome.ok && outcome.effects[0]).toEqual({
 			type: 'create-employee-channel',
@@ -37,6 +37,7 @@ describe('Hiring', () => {
 		expect(getEmployee(payMe, 'user-alex')).toEqual({
 			userId: 'user-alex',
 			minecraftName: 'Alex_42',
+			minecraftUuid: minecraftAccount('Alex_42').uuid,
 			channelId: null,
 			threadId: null,
 			pinnedMessageId: null
@@ -52,7 +53,7 @@ describe('Hiring', () => {
 		setManagerRoles(payMe, leadership(), courier.id, ['role-courier-manager'], []);
 		setManagerRoles(payMe, leadership(), miner.id, ['role-miner-manager'], []);
 
-		const outcome = hireEmployee(payMe, leadership(), member('user-alex', 'role-courier'), 'Alex_42');
+		const outcome = hireEmployee(payMe, leadership(), member('user-alex', 'role-courier'), minecraftAccount('Alex_42'));
 
 		expect(outcome.ok && outcome.effects[0]).toMatchObject({ viewerRoleIds: ['role-courier-manager'] });
 	});
@@ -60,7 +61,7 @@ describe('Hiring', () => {
 	it('logs the hiring and Minecraft Name in the new Requests Thread without pinging the Employee', () => {
 		const payMe = createTestPayMe();
 
-		const outcome = hireEmployee(payMe, leadership('user-boss'), member('user-alex'), 'Alex_42');
+		const outcome = hireEmployee(payMe, leadership('user-boss'), member('user-alex'), minecraftAccount('Alex_42'));
 
 		expect(outcome.ok && outcome.effects.slice(1)).toEqual([
 			{
@@ -75,13 +76,14 @@ describe('Hiring', () => {
 
 	it('records the Employee Channel, pinned message and Requests Thread once they exist in Discord', () => {
 		const payMe = createTestPayMe();
-		hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42');
+		hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42'));
 
 		recordRequestsThread(payMe, 'user-alex', { channelId: 'channel-alex', pinnedMessageId: 'message-pin', threadId: 'thread-alex' });
 
 		expect(getEmployee(payMe, 'user-alex')).toEqual({
 			userId: 'user-alex',
 			minecraftName: 'Alex_42',
+			minecraftUuid: minecraftAccount('Alex_42').uuid,
 			channelId: 'channel-alex',
 			pinnedMessageId: 'message-pin',
 			threadId: 'thread-alex'
@@ -90,9 +92,9 @@ describe('Hiring', () => {
 
 	it('refuses to hire a member who is already an Employee', () => {
 		const payMe = createTestPayMe();
-		hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42');
+		hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42'));
 
-		expect(hireEmployee(payMe, leadership(), member('user-alex'), 'Someone_Else')).toEqual({
+		expect(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Someone_Else'))).toEqual({
 			ok: false,
 			error: { code: 'already-employee' }
 		});
@@ -102,7 +104,7 @@ describe('Hiring', () => {
 	it.each(['.Sam41722', '.Al', '.exactly16_chars'])('accepts the Bedrock name %s', (name) => {
 		const payMe = createTestPayMe();
 
-		created(hireEmployee(payMe, leadership(), member('user-alex'), name));
+		created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount(name)));
 		expect(getEmployee(payMe, 'user-alex')?.minecraftName).toBe(name);
 	});
 
@@ -121,7 +123,7 @@ describe('Hiring', () => {
 			'.Alex 42',
 			'.exactly_17_chars'
 		]) {
-			expect(hireEmployee(payMe, leadership(), member('user-alex'), name)).toEqual({
+			expect(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount(name))).toEqual({
 				ok: false,
 				error: { code: 'invalid-minecraft-name', name }
 			});
@@ -132,7 +134,7 @@ describe('Hiring', () => {
 	it('refuses hiring to anyone who is not Leadership', () => {
 		const payMe = createTestPayMe();
 
-		expect(hireEmployee(payMe, member('user-manager', 'role-courier-manager'), member('user-alex'), 'Alex_42')).toEqual({
+		expect(hireEmployee(payMe, member('user-manager', 'role-courier-manager'), member('user-alex'), minecraftAccount('Alex_42'))).toEqual({
 			ok: false,
 			error: { code: 'not-permitted' }
 		});
@@ -143,7 +145,7 @@ describe('Hiring', () => {
 describe('Linking', () => {
 	it('checks before asking for a Minecraft Name that the actor is Leadership and no other Employee has the channel', () => {
 		const payMe = createTestPayMe();
-		created(linkEmployee(payMe, leadership(), member('user-sam'), 'Sam_7', 'channel-sam'));
+		created(linkEmployee(payMe, leadership(), member('user-sam'), minecraftAccount('Sam_7'), 'channel-sam'));
 
 		expect(checkEmployeeLink(payMe, leadership(), 'user-alex', 'channel-alex')).toBeNull();
 		expect(checkEmployeeLink(payMe, leadership(), 'user-sam', 'channel-sam')).toBeNull();
@@ -164,7 +166,7 @@ describe('Linking', () => {
 		);
 		setManagerRoles(payMe, leadership(), courier.id, ['role-courier-manager'], []);
 
-		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-sam', 'role-courier'), 'Sam_7', 'channel-sam');
+		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-sam', 'role-courier'), minecraftAccount('Sam_7'), 'channel-sam');
 
 		expect(outcome.ok && outcome.effects).toEqual([
 			{ type: 'sync-employee-channel', channelId: 'channel-sam', employeeUserId: 'user-sam', viewerRoleIds: ['role-courier-manager'] },
@@ -186,6 +188,7 @@ describe('Linking', () => {
 		expect(getEmployee(payMe, 'user-sam')).toEqual({
 			userId: 'user-sam',
 			minecraftName: 'Sam_7',
+			minecraftUuid: minecraftAccount('Sam_7').uuid,
 			channelId: 'channel-sam',
 			threadId: null,
 			pinnedMessageId: null
@@ -196,7 +199,7 @@ describe('Linking', () => {
 		const payMe = createTestPayMe();
 		hiredWithThread(payMe, 'user-alex', 'Alex_42');
 
-		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-alex'), 'Alex_43', 'channel-alex');
+		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-alex'), minecraftAccount('Alex_43'), 'channel-alex');
 
 		expect(outcome.ok && outcome.effects).toEqual([
 			{ type: 'sync-employee-channel', channelId: 'channel-alex', employeeUserId: 'user-alex', viewerRoleIds: [] },
@@ -211,6 +214,7 @@ describe('Linking', () => {
 		expect(getEmployee(payMe, 'user-alex')).toEqual({
 			userId: 'user-alex',
 			minecraftName: 'Alex_43',
+			minecraftUuid: minecraftAccount('Alex_43').uuid,
 			channelId: 'channel-alex',
 			pinnedMessageId: 'pin-alex',
 			threadId: 'thread-alex'
@@ -221,7 +225,7 @@ describe('Linking', () => {
 		const payMe = createTestPayMe();
 		hiredWithThread(payMe, 'user-alex', 'Alex_42');
 
-		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-alex'), 'Alex_42', 'channel-new');
+		const outcome = linkEmployee(payMe, leadership('user-boss'), member('user-alex'), minecraftAccount('Alex_42'), 'channel-new');
 
 		expect(outcome.ok && outcome.effects).toEqual([
 			{ type: 'sync-employee-channel', channelId: 'channel-new', employeeUserId: 'user-alex', viewerRoleIds: [] },
@@ -243,6 +247,7 @@ describe('Linking', () => {
 		expect(getEmployee(payMe, 'user-alex')).toEqual({
 			userId: 'user-alex',
 			minecraftName: 'Alex_42',
+			minecraftUuid: minecraftAccount('Alex_42').uuid,
 			channelId: 'channel-new',
 			pinnedMessageId: null,
 			threadId: null
@@ -253,7 +258,7 @@ describe('Linking', () => {
 		const payMe = createTestPayMe();
 		hiredWithThread(payMe, 'user-alex', 'Alex_42');
 
-		expect(linkEmployee(payMe, leadership(), member('user-sam'), 'Sam_7', 'channel-alex')).toEqual({
+		expect(linkEmployee(payMe, leadership(), member('user-sam'), minecraftAccount('Sam_7'), 'channel-alex')).toEqual({
 			ok: false,
 			error: { code: 'employee-channel-taken', channelId: 'channel-alex' }
 		});
@@ -264,11 +269,11 @@ describe('Linking', () => {
 		const payMe = createTestPayMe();
 		hiredWithThread(payMe, 'user-alex', 'Alex_42');
 
-		expect(linkEmployee(payMe, member('user-alex'), member('user-alex'), 'Thief_1', 'channel-alex')).toEqual({
+		expect(linkEmployee(payMe, member('user-alex'), member('user-alex'), minecraftAccount('Thief_1'), 'channel-alex')).toEqual({
 			ok: false,
 			error: { code: 'not-permitted' }
 		});
-		expect(linkEmployee(payMe, leadership(), member('user-alex'), 'Alex 43', 'channel-alex')).toEqual({
+		expect(linkEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex 43'), 'channel-alex')).toEqual({
 			ok: false,
 			error: { code: 'invalid-minecraft-name', name: 'Alex 43' }
 		});
@@ -279,7 +284,7 @@ describe('Linking', () => {
 		const payMe = createTestPayMe();
 		hiredWithThread(payMe, 'user-alex', 'Alex_42');
 
-		const outcome = linkEmployee(payMe, leadership(), member('user-alex'), 'Alex_42', 'channel-alex');
+		const outcome = linkEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42'), 'channel-alex');
 
 		expect(outcome.ok && outcome.effects).toEqual([
 			{ type: 'sync-employee-channel', channelId: 'channel-alex', employeeUserId: 'user-alex', viewerRoleIds: [] },
@@ -289,7 +294,7 @@ describe('Linking', () => {
 });
 
 function hiredWithThread(payMe: PayMe, userId: string, minecraftName: string) {
-	hireEmployee(payMe, leadership(), member(userId), minecraftName);
+	hireEmployee(payMe, leadership(), member(userId), minecraftAccount(minecraftName));
 	const name = userId.replace('user-', '');
 	recordRequestsThread(payMe, userId, { channelId: `channel-${name}`, pinnedMessageId: `pin-${name}`, threadId: `thread-${name}` });
 }
@@ -312,7 +317,7 @@ describe('Checking a hire before asking for a Minecraft Name', () => {
 
 	it('refuses a member who is already an Employee', () => {
 		const payMe = createTestPayMe();
-		created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
+		created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
 
 		expect(checkHire(payMe, leadership(), member('user-alex'))).toEqual({ ok: false, error: { code: 'already-employee' } });
 	});

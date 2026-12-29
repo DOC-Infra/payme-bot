@@ -13,8 +13,12 @@ A server member who holds one or more Jobs, determined by their Discord roles. E
 _Avoid_: Worker, user, member
 
 **Minecraft Name**:
-The in-game username an Employee is paid to. A Bedrock player's starts with a dot, like .Sam_7. Only Leadership sets or changes it.
+The in-game username an Employee is shown by. A Bedrock player's starts with a dot, like .Sam_7. Only Leadership sets or changes it, and PayMe looks up its Minecraft UUID each time.
 _Avoid_: IGN, username, account
+
+**Minecraft UUID**:
+The ID of the Minecraft account an Employee is paid to, which stays the same when they change their Minecraft Name. PayMe looks it up from the Minecraft Name: through Mojang for Java players, and as the Floodgate UUID of their Xbox gamertag for Bedrock players.
+_Avoid_: Player ID, account ID
 
 **Employee Channel**:
 A private channel for one Employee, created when they are hired or adopted when they are linked, and visible only to that Employee, the Managers of their Jobs, and Leadership. It holds that Employee's Requests Thread.

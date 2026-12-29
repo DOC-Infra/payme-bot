@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setManagerRoles, createJob, hireEmployee, recordRequestsThread, syncJobRoles, type Outcome, type PayMe } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 function created<T>(outcome: Outcome<T>): T {
 	if (!outcome.ok) throw new Error(`Expected success, got ${outcome.error.code}`);
@@ -14,7 +14,7 @@ function courierJob(payMe: PayMe) {
 }
 
 function hire(payMe: PayMe, userId: string, channelId: string) {
-	hireEmployee(payMe, leadership(), member(userId), userId.replace('-', '_'));
+	hireEmployee(payMe, leadership(), member(userId), minecraftAccount(userId.replace('-', '_')));
 	recordRequestsThread(payMe, userId, { channelId, pinnedMessageId: `pin-${userId}`, threadId: `thread-${userId}` });
 }
 

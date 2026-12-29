@@ -53,6 +53,7 @@ export const taskJobs = sqliteTable(
 export const employees = sqliteTable('employees', {
 	userId: text('user_id').primaryKey(),
 	minecraftName: text('minecraft_name').notNull(),
+	minecraftUuid: text('minecraft_uuid'),
 	channelId: text('channel_id').unique(),
 	threadId: text('thread_id'),
 	pinnedMessageId: text('pinned_message_id')

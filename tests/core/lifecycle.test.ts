@@ -15,7 +15,7 @@ import {
 	type RequestChange,
 	type RequestState
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const alex = member('user-alex', 'role-courier');
 const courierManager = member('user-casey', 'role-courier-manager');
@@ -31,7 +31,7 @@ function courierPayMe() {
 	const courier = created(createJob(payMe, leadership(), { name: 'Courier', employeeRoleId: 'role-courier', reviewChannelId: 'review-courier' }));
 	setManagerRoles(payMe, leadership(), courier.id, ['role-courier-manager'], []);
 	const parcel = created(addTask(payMe, leadership(), { name: 'Deliver Parcel', rate: '100', jobIds: [courier.id] }));
-	created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
+	created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
 	return { payMe, courier, parcel };
 }
 

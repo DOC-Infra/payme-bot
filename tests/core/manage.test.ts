@@ -22,7 +22,7 @@ import {
 	type Outcome,
 	type PayMe
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const manager = member('user-casey', 'role-courier-manager');
 const notPermitted = { ok: false, error: { code: 'not-permitted' } };
@@ -102,7 +102,7 @@ describe("Setting a Job's manager roles", () => {
 	it("adds and removes roles to match, updating who sees the Review Channel and letting only the added ones into holders' Employee Channels", () => {
 		const { payMe, courier } = courierAndMiner();
 		created(setManagerRoles(payMe, leadership(), courier.id, ['role-old-manager'], []));
-		created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
+		created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
 		recordRequestsThread(payMe, 'user-alex', { channelId: 'channel-alex', pinnedMessageId: 'pin', threadId: 'thread' });
 
 		expect(setManagerRoles(payMe, leadership(), courier.id, ['role-a', 'role-b'], ['user-alex'])).toMatchObject({

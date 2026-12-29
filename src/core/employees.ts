@@ -1,4 +1,11 @@
-import { saveEmployee, selectEmployee, selectEmployeeIdByChannel, selectEmployees, updateRequestsThread } from '../storage/employees';
+import {
+	saveEmployee,
+	selectEmployee,
+	selectEmployeeIdByChannel,
+	selectEmployees,
+	updateMinecraftUuid,
+	updateRequestsThread
+} from '../storage/employees';
 import type { Actor } from './actor';
 import { notice, type Card, type Effect } from './effects';
 import { managerRoleIdsOfHeldJobs } from './job-membership';
@@ -9,6 +16,8 @@ import { requireLeadership } from './permissions';
 export interface Employee {
 	userId: string;
 	minecraftName: string;
+	/** Who the Employee is in Minecraft. Null only for Employees hired before PayMe recorded it, until it is looked up. */
+	minecraftUuid: string | null;
 	channelId: string | null;
 	threadId: string | null;
 	pinnedMessageId: string | null;
@@ -21,6 +30,12 @@ export function getEmployee(payMe: PayMe, userId: string): Employee | null {
 /** The Employee whose Employee Channel this is, if any. */
 export function employeeIdByChannel(payMe: PayMe, channelId: string): string | null {
 	return selectEmployeeIdByChannel(payMe.storage, channelId);
+}
+
+/** A Minecraft account as looked up by its Minecraft Name. */
+export interface MinecraftAccount {
+	uuid: string;
+	name: string;
 }
 
 export function allEmployees(payMe: PayMe): Employee[] {
@@ -37,6 +52,15 @@ export function recordRequestsThread(payMe: PayMe, userId: string, ids: Requests
 	updateRequestsThread(payMe.storage, userId, ids);
 }
 
+/** Employees hired before PayMe recorded their Minecraft UUID. */
+export function employeesWithoutMinecraftUuid(payMe: PayMe): Employee[] {
+	return allEmployees(payMe).filter((employee) => employee.minecraftUuid === null);
+}
+
+export function recordMinecraftUuid(payMe: PayMe, userId: string, uuid: string) {
+	updateMinecraftUuid(payMe.storage, userId, uuid);
+}
+
 /** Checks that the actor may hire the member, for example before asking them for a Minecraft Name. */
 export function checkHire(payMe: PayMe, actor: Actor, hiree: Actor): Failure | null {
 	const refused = requireLeadership(payMe, actor);
@@ -44,16 +68,17 @@ export function checkHire(payMe: PayMe, actor: Actor, hiree: Actor): Failure | n
 	return getEmployee(payMe, hiree.userId) ? fail({ code: 'already-employee' }) : null;
 }
 
-export function hireEmployee(payMe: PayMe, actor: Actor, hiree: Actor, minecraftName: string): Outcome<Employee> {
+export function hireEmployee(payMe: PayMe, actor: Actor, hiree: Actor, account: MinecraftAccount): Outcome<Employee> {
 	const refused = requireLeadership(payMe, actor);
 	if (refused) return refused;
+	const { name: minecraftName, uuid: minecraftUuid } = account;
 	if (!isValidMinecraftName(minecraftName)) return fail({ code: 'invalid-minecraft-name', name: minecraftName });
 
 	const { storage } = payMe;
 	return storage.transaction(() => {
 		if (selectEmployee(storage, hiree.userId)) return fail({ code: 'already-employee' });
 
-		saveEmployee(storage, { userId: hiree.userId, minecraftName, channelId: null, threadId: null, pinnedMessageId: null });
+		saveEmployee(storage, { userId: hiree.userId, minecraftName, minecraftUuid, channelId: null, threadId: null, pinnedMessageId: null });
 		const effects: Effect[] = [
 			{
 				type: 'create-employee-channel',
@@ -78,9 +103,10 @@ export function checkEmployeeLink(payMe: PayMe, actor: Actor, userId: string, ch
 	return holder !== null && holder !== userId ? fail({ code: 'employee-channel-taken', channelId }) : null;
 }
 
-export function linkEmployee(payMe: PayMe, actor: Actor, linked: Actor, minecraftName: string, channelId: string): Outcome<Employee> {
+export function linkEmployee(payMe: PayMe, actor: Actor, linked: Actor, account: MinecraftAccount, channelId: string): Outcome<Employee> {
 	const refused = requireLeadership(payMe, actor);
 	if (refused) return refused;
+	const { name: minecraftName, uuid: minecraftUuid } = account;
 	if (!isValidMinecraftName(minecraftName)) return fail({ code: 'invalid-minecraft-name', name: minecraftName });
 
 	const { storage } = payMe;
@@ -91,7 +117,12 @@ export function linkEmployee(payMe: PayMe, actor: Actor, linked: Actor, minecraf
 
 		const existing = selectEmployee(storage, userId);
 		const reuse = existing !== null && existing.channelId === channelId && existing.threadId !== null;
-		saveEmployee(storage, reuse ? { ...existing, minecraftName } : { userId, minecraftName, channelId, threadId: null, pinnedMessageId: null });
+		saveEmployee(
+			storage,
+			reuse
+				? { ...existing, minecraftName, minecraftUuid }
+				: { userId, minecraftName, minecraftUuid, channelId, threadId: null, pinnedMessageId: null }
+		);
 
 		const effects: Effect[] = [
 			{ type: 'sync-employee-channel', channelId, employeeUserId: userId, viewerRoleIds: managerRoleIdsOfHeldJobs(payMe, linked) }

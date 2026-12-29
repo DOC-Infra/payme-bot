@@ -31,7 +31,7 @@ import {
 	type Outcome,
 	type PayMe
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const november = new Date('2026-11-15T12:00:00Z');
 
@@ -50,7 +50,7 @@ function job(payMe: PayMe, name: string) {
 
 function hire(payMe: PayMe, employee: Actor, minecraftName: string) {
 	const { userId } = employee;
-	created(hireEmployee(payMe, leadership(), employee, minecraftName));
+	created(hireEmployee(payMe, leadership(), employee, minecraftAccount(minecraftName)));
 	recordRequestsThread(payMe, userId, { channelId: `channel-${userId}`, pinnedMessageId: `pin-${userId}`, threadId: `thread-${userId}` });
 }
 

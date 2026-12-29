@@ -278,5 +278,9 @@ export const migrations: Migration[] = [
 	{
 		name: '0019-spending-category-target-amounts',
 		sql: `ALTER TABLE spending_category_targets ADD COLUMN amount INTEGER;`
+	},
+	{
+		name: '0020-employee-minecraft-uuid',
+		sql: `ALTER TABLE employees ADD COLUMN minecraft_uuid TEXT;`
 	}
 ];

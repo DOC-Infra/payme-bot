@@ -29,6 +29,8 @@ export type PayMeError =
 	| { code: 'too-many-tasks'; job: string }
 	| { code: 'already-employee' }
 	| { code: 'invalid-minecraft-name'; name: string }
+	| { code: 'unknown-minecraft-name'; name: string }
+	| { code: 'minecraft-lookup-failed'; name: string }
 	| { code: 'employee-channel-taken'; channelId: string }
 	| { code: 'not-hired' }
 	| { code: 'no-jobs' }
@@ -130,6 +132,10 @@ export function describeError(error: PayMeError): string {
 			return 'That member is already an Employee. Use /link to change their Minecraft Name or channel.';
 		case 'invalid-minecraft-name':
 			return `${error.name} is not a valid Minecraft Name. Use 3 to 16 letters, digits or underscores. A Bedrock name starts with a dot, which counts toward the 16.`;
+		case 'unknown-minecraft-name':
+			return `No Minecraft account is named ${error.name}. Check the spelling. A Bedrock player must have joined a Geyser server recently for PayMe to find them.`;
+		case 'minecraft-lookup-failed':
+			return `PayMe couldn't look up the Minecraft account ${error.name} right now. Try again in a minute.`;
 		case 'employee-channel-taken':
 			return `<#${error.channelId}> is already another Employee's channel.`;
 		case 'not-hired':
