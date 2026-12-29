@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addTask, createJob, hireEmployee, type Outcome, type PayMe } from '../src/core';
 import type { NewRequest } from '../src/storage/requests';
-import { createTestPayMe, leadership, member } from './support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from './support/payme';
 
 function created<T>(outcome: Outcome<T>): T {
 	if (!outcome.ok) throw new Error(`Expected success, got ${outcome.error.code}`);
@@ -14,8 +14,8 @@ function setup() {
 	const courier = created(createJob(payMe, leadership(), { name: 'Courier', employeeRoleId: 'role-courier', reviewChannelId: 'review-courier' }));
 	const miner = created(createJob(payMe, leadership(), { name: 'Miner', employeeRoleId: 'role-miner', reviewChannelId: 'review-miner' }));
 	const task = created(addTask(payMe, leadership(), { name: 'Haul Cart', rate: '100', jobIds: [courier.id, miner.id] }));
-	created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
-	created(hireEmployee(payMe, leadership(), member('user-sam'), 'Sam_7'));
+	created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
+	created(hireEmployee(payMe, leadership(), member('user-sam'), minecraftAccount('Sam_7')));
 	const request = (employeeUserId = 'user-alex'): NewRequest => ({
 		employeeUserId,
 		taskId: task.id,

@@ -14,7 +14,7 @@ import {
 	type Outcome,
 	type PayMe
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const screenshot = { name: 'proof.png', url: 'https://cdn.example/proof.png' };
 const clearer = { name: 'clearer.png', url: 'https://cdn.example/clearer.png' };
@@ -38,7 +38,7 @@ function pendingParcel() {
 	const payMe = createTestPayMe();
 	const courier = job(payMe, 'Courier');
 	const parcel = created(addTask(payMe, leadership(), { name: 'Deliver Parcel', rate: '100', jobIds: [courier.id] }));
-	created(hireEmployee(payMe, leadership(), member('user-alex'), 'Alex_42'));
+	created(hireEmployee(payMe, leadership(), member('user-alex'), minecraftAccount('Alex_42')));
 	recordRequestsThread(payMe, 'user-alex', { channelId: 'channel-alex', pinnedMessageId: 'pin-alex', threadId: 'thread-alex' });
 	created(submitRequest(payMe, alex, { taskId: parcel.id, notes: 'Done', link: null, files: [screenshot] }));
 	return { payMe, courier };

@@ -17,8 +17,8 @@ export function selectEmployeeIdByChannel(storage: Storage, channelId: string): 
 }
 
 export function saveEmployee(storage: Storage, employee: Employee) {
-	const { userId, minecraftName, channelId, threadId, pinnedMessageId } = employee;
-	const details = { minecraftName, channelId, threadId, pinnedMessageId };
+	const { userId, minecraftName, minecraftUuid, channelId, threadId, pinnedMessageId } = employee;
+	const details = { minecraftName, minecraftUuid, channelId, threadId, pinnedMessageId };
 	storage.db
 		.insert(employees)
 		.values({ userId, ...details })
@@ -29,4 +29,8 @@ export function saveEmployee(storage: Storage, employee: Employee) {
 export function updateRequestsThread(storage: Storage, userId: string, ids: RequestsThreadIds) {
 	const { channelId, pinnedMessageId, threadId } = ids;
 	storage.db.update(employees).set({ channelId, pinnedMessageId, threadId }).where(eq(employees.userId, userId)).run();
+}
+
+export function updateMinecraftUuid(storage: Storage, userId: string, minecraftUuid: string) {
+	storage.db.update(employees).set({ minecraftUuid }).where(eq(employees.userId, userId)).run();
 }

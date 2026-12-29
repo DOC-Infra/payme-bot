@@ -5,6 +5,7 @@ import { checkEmployeeLink, linkEmployee } from '../core';
 import { memberToActor } from '../discord/actor';
 import { runAsActor } from '../discord/runner';
 import { checkEmployeeChannel } from '../discord/botPermissions';
+import { lookUpMinecraftAccount } from '../lib/minecraft';
 
 @ApplyOptions<Command.Options>({
 	description: 'Link a member to their channel and Minecraft Name, or change them (Leadership only)'
@@ -33,7 +34,9 @@ export class UserCommand extends Command {
 		await runAsActor(interaction, { code: 'not-permitted' }, async (actor, payMe) => {
 			const refused =
 				checkEmployeeLink(payMe, actor, linked.userId, channelId) ?? (await checkEmployeeChannel(interaction.guildId!, channelId));
-			return refused ?? linkEmployee(payMe, actor, linked, minecraftName, channelId);
+			if (refused) return refused;
+			const account = await lookUpMinecraftAccount(minecraftName);
+			return account.ok ? linkEmployee(payMe, actor, linked, account.value, channelId) : account;
 		});
 	}
 }

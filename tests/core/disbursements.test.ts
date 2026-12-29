@@ -24,7 +24,7 @@ import {
 	type Outcome,
 	type PayMe
 } from '../../src/core';
-import { createTestPayMe, leadership, member } from '../support/payme';
+import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
 const grantsOfficer = member('user-alex', 'role-grants');
 
@@ -139,8 +139,8 @@ describe('Requesting a Disbursement', () => {
 
 	it('refuses a requester naming their own Minecraft Name, unless they are Leadership', () => {
 		const { payMe, category } = grantsOffice();
-		created(hireEmployee(payMe, leadership(), grantsOfficer, 'Alex_42'));
-		created(hireEmployee(payMe, leadership(), leadership(), 'Lead_1'));
+		created(hireEmployee(payMe, leadership(), grantsOfficer, minecraftAccount('Alex_42')));
+		created(hireEmployee(payMe, leadership(), leadership(), minecraftAccount('Lead_1')));
 
 		expect(requestDisbursement(payMe, grantsOfficer, grant(category.id, { recipient: 'alex_42' }))).toEqual({
 			ok: false,
