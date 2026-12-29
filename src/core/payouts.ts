@@ -276,7 +276,7 @@ function writePayout(payMe: PayMe, actor: Actor, owing: Owing, employeeUserId: s
 	return getPayout(payMe, open.number)!;
 }
 
-/** The government payroll of the Treasury, which pays a player from the department's account. */
+/** The Treasury's transfer to a player, which pays from the account of PayMe's Treasury API key. */
 export interface Treasury {
 	/** Paying again with the same `idempotencyKey` does not pay twice: the Treasury answers with the first payment. */
 	pay(payment: TreasuryPayment): Promise<TreasuryAnswer>;
@@ -297,6 +297,8 @@ export interface TreasuryPayment {
 	playerUuid: string;
 	/** A decimal string, like 500.25. */
 	amount: string;
+	/** What the Treasury's ledger shows the transfer was for. A retry must repeat it exactly. */
+	memo: string;
 	idempotencyKey: string;
 }
 
@@ -308,6 +310,12 @@ export interface TreasuryPlan {
 	retry: boolean;
 }
 
+/**
+ * Starts the Idempotency-Key of every payment sent as a transfer. PayMe first paid through the Treasury's payroll, which keeps
+ * its keys apart from transfers, so repeating one of those payments as a transfer could pay twice.
+ */
+const transferKeyPrefix = 'PayMe-transfer-';
+
 /** Checks that the Payout can be paid through the Treasury as shown at `revision`, and to whom. Nothing is paid. */
 export function checkTreasuryPayment(payMe: PayMe, actor: Actor, number: number, revision: number, treasury: Treasury | null): Outcome<TreasuryPlan> {
 	const refused = requireLeadership(payMe, actor);
@@ -317,6 +325,7 @@ export function checkTreasuryPayment(payMe: PayMe, actor: Actor, number: number,
 	if (stale) return stale;
 	const payout = getPayout(payMe, number);
 	if (payout?.state !== 'open') return notOpen(payMe, number);
+	if (payout.treasuryKey && !payout.treasuryKey.startsWith(transferKeyPrefix)) return fail({ code: 'treasury-payment-outdated', number });
 	if (payout.treasuryPlayerUuid) return succeed([], { payout, playerUuid: payout.treasuryPlayerUuid, retry: true });
 
 	const employee = getEmployee(payMe, payout.employeeUserId);
@@ -345,13 +354,14 @@ export async function payThroughTreasury(
 	if (!treasury) return fail({ code: 'treasury-not-set-up' });
 	const { payout, playerUuid, retry } = plan.value;
 	// A random part keeps a key from being reused if Payout numbers start again, such as with a new database.
-	const idempotencyKey = payout.treasuryKey ?? `PayMe-${payoutLabel(number)}-r${revision}-${randomUUID()}`;
+	const idempotencyKey = payout.treasuryKey ?? `${transferKeyPrefix}${payoutLabel(number)}-r${revision}-${randomUUID()}`;
+	const payment = { number, playerUuid, amount: plainAmount(payout.total), memo: `PayMe ${payoutLabel(number)}`, idempotencyKey };
 	if (!payout.treasuryKey && !recordTreasuryPayment(payMe.storage, number, idempotencyKey, playerUuid)) return notOpen(payMe, number);
 
 	payMe.payingPayouts.add(number);
 	let answer: TreasuryAnswer;
 	try {
-		answer = await treasury.pay({ number, playerUuid, amount: plainAmount(payout.total), idempotencyKey });
+		answer = await treasury.pay(payment);
 	} catch (thrown) {
 		answer = { outcome: 'unknown', error: { code: 'treasury-unreachable', number, detail: String(thrown) } };
 	} finally {

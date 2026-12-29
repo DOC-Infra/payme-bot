@@ -507,7 +507,8 @@ describe('Paying a Payout through the Treasury', () => {
 				number: 1,
 				playerUuid: minecraftAccount('Alex_42').uuid,
 				amount: '1500.25',
-				idempotencyKey: expect.stringMatching(/^PayMe-P-1-r1-[0-9a-f-]{36}$/)
+				memo: 'PayMe P-1',
+				idempotencyKey: expect.stringMatching(/^PayMe-transfer-P-1-r1-[0-9a-f-]{36}$/)
 			}
 		]);
 		expect(recordedKeys).toEqual([payments[0].idempotencyKey]);
@@ -555,7 +556,7 @@ describe('Paying a Payout through the Treasury', () => {
 
 	it('leaves the Payout changeable after any refusal of a first payment, since nothing was sent before it', async () => {
 		const { payMe } = alexInPayout();
-		const refusal: PayMeError = { code: 'treasury-not-ready', number: 1, detail: 'HTTP 502: ' };
+		const refusal: PayMeError = { code: 'treasury-refused', number: 1, reason: 'Token has expired. (TOKEN_EXPIRED).' };
 		const { treasury } = fakeTreasury([{ outcome: 'refused', error: refusal, rulesOutEarlier: false }]);
 
 		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toEqual({ ok: false, error: refusal });
@@ -619,6 +620,19 @@ describe('Paying a Payout through the Treasury', () => {
 });
 
 describe('A payment through the Treasury that got no answer', () => {
+	it("is not retried when it was sent through the Treasury's payroll, whose keys a transfer would not recognise", async () => {
+		const { payMe } = alexInPayout();
+		const uuid = minecraftAccount('Alex_42').uuid;
+		payMe.storage.db.run(sql.raw(`update payouts set treasury_key = 'PayMe-P-1-r1-old', treasury_player_uuid = '${uuid}'`));
+		const { treasury, payments } = fakeTreasury();
+
+		const retried = await payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+
+		expect(retried).toEqual({ ok: false, error: { code: 'treasury-payment-outdated', number: 1 } });
+		expect(payments).toEqual([]);
+		expect(markPayoutPaid(payMe, leadership(), 1, 1)).toMatchObject({ ok: true, value: { state: 'paid' } });
+	});
+
 	it('locks the Payout: generating leaves it as it is, it cannot be discarded, and its Pay Command is withheld', async () => {
 		const { payMe, mail } = alexInPayout();
 

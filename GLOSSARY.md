@@ -1,6 +1,6 @@
 # PayMe
 
-Employees claim pay for completed Tasks by submitting evidence. Managers review the claims, and Leadership pays them out in-game through the government commerce account.
+Employees claim pay for completed Tasks by submitting evidence. Managers review the claims, and Leadership pays them out from the government commerce account: in-game, or through the Treasury.
 
 ## People
 
@@ -128,7 +128,7 @@ The in-game command, in the form `/gov payout GovCommerce <to> <amount> [reason]
 _Avoid_: Payment, transfer
 
 **Treasury**:
-DemocracyCraft's economy API. When PayMe has a Treasury API key, Leadership can pay an Open Payout through it from the government payroll to the Employee's Minecraft UUID instead of running its Pay Command, which marks the Payout paid and records the Treasury's transaction. PayMe first sets the player's amount on the department's payroll roster to the Payout's total, as the Treasury only pays the amount the roster holds. If the Treasury gives no answer, the Payout stays locked, with its Pay Command withheld, until a retry of the same payment is answered or Leadership marks it paid (ADR 0004).
+DemocracyCraft's economy API. When PayMe has a Treasury API key, Leadership can pay an Open Payout through it instead of running its Pay Command: PayMe transfers the Payout's total from the department account of its key to the Employee's Minecraft UUID, which marks the Payout paid and records the Treasury's transaction. If the Treasury gives no answer, the Payout stays locked, with its Pay Command withheld, until a retry of the same payment is answered or Leadership marks it paid (ADR 0004).
 _Avoid_: Bank, economy plugin
 
 ## Appropriation and spending
@@ -158,7 +158,7 @@ The part of a month's Appropriation that no Spending Category's target covers. R
 _Avoid_: Unallocated, remainder
 
 **Disbursement**:
-A one-off payment from a Spending Category to a recipient's Minecraft Name, labelled like D-12. Employees and Managers of the Category's Jobs, or Leadership, request it with a public card wherever the discussion about it happens. Leadership pays it with a Pay Command. Its amount is fixed when requested; to change it, the request is withdrawn and made again. Leadership can also record one already paid outside PayMe.
+A one-off payment from a Spending Category to a recipient's Minecraft Name, labelled like D-12. Employees and Managers of the Category's Jobs, or Leadership, request it with a public card wherever the discussion about it happens. Leadership pays it with a Pay Command, never through the Treasury. Its amount is fixed when requested; to change it, the request is withdrawn and made again. Leadership can also record one already paid outside PayMe.
 _Avoid_: Expenditure, grant (a grant is one kind of Disbursement), payout
 
 ### Disbursement states

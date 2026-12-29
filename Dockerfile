@@ -31,5 +31,6 @@ RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data
 
-# DISCORD_TOKEN must be set when the container runs. PayMe only connects out to Discord, so no port is exposed.
+# DISCORD_TOKEN must be set when the container runs, and TREASURY_API_KEY to pay through the Treasury. PayMe only connects out,
+# so no port is exposed.
 CMD ["node", "dist/index.js"]
