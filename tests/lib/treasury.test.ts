@@ -58,8 +58,16 @@ describe('Paying through the Treasury', () => {
 		}) as typeof fetch;
 
 		for (const status of [502, 408, 409, 425, 302]) {
-			expect(await answering(status, null).treasury.pay(payment)).toEqual({ code: 'treasury-unreachable', number: 3 });
+			expect(await answering(status, 'busy').treasury.pay(payment)).toEqual({
+				code: 'treasury-unreachable',
+				number: 3,
+				detail: `HTTP ${status}: busy`
+			});
 		}
-		expect(await createTreasury('jwt-key', failing).pay(payment)).toEqual({ code: 'treasury-unreachable', number: 3 });
+		expect(await createTreasury('jwt-key', failing).pay(payment)).toEqual({
+			code: 'treasury-unreachable',
+			number: 3,
+			detail: 'TypeError: fetch failed'
+		});
 	});
 });
