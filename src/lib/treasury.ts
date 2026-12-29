@@ -25,13 +25,26 @@ async function pay(apiKey: string, payment: TreasuryPayment, fetcher: Fetch): Pr
 			// A redirect would send the key somewhere else.
 			redirect: 'error'
 		});
-	} catch {
-		return { code: 'treasury-unreachable', number };
+	} catch (error) {
+		return { code: 'treasury-unreachable', number, detail: failureDetail(error) };
 	}
 	if (response.ok) return null;
 	if (response.status === 429) return { code: 'treasury-rate-limited', number, retryAfterSeconds: retryAfter(response) };
-	if (response.status >= 500 || uncertainStatuses.has(response.status) || response.status < 400) return { code: 'treasury-unreachable', number };
+	if (response.status >= 500 || uncertainStatuses.has(response.status) || response.status < 400) {
+		return { code: 'treasury-unreachable', number, detail: `HTTP ${response.status}: ${await bodyText(response)}` };
+	}
 	return { code: 'treasury-refused', number, reason: await refusalReason(response) };
+}
+
+/** Why fetch failed: Node puts the network error, like ECONNRESET, in its cause. */
+function failureDetail(error: unknown): string {
+	const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
+	return `${String(error)}${cause}`;
+}
+
+async function bodyText(response: Response): Promise<string> {
+	const text = await response.text().catch(() => '');
+	return text.length > maxReasonLength ? `${text.slice(0, maxReasonLength)}…` : text;
 }
 
 function retryAfter(response: Response): number | null {

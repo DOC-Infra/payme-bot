@@ -67,7 +67,8 @@ export type PayMeError =
 	| { code: 'no-minecraft-uuid'; name: string }
 	| { code: 'treasury-refused'; number: number; reason: string }
 	| { code: 'treasury-rate-limited'; number: number; retryAfterSeconds: number | null }
-	| { code: 'treasury-unreachable'; number: number }
+	/** `detail` says what happened instead of an answer, for the logs. */
+	| { code: 'treasury-unreachable'; number: number; detail?: string }
 	| { code: 'not-your-request' }
 	| { code: 'cannot-amend'; number: number; state: RequestState }
 	| { code: 'cannot-withdraw'; number: number; state: RequestState }

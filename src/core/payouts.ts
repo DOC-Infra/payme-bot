@@ -342,8 +342,8 @@ export async function payThroughTreasury(
 	let error: PayMeError | null;
 	try {
 		error = await treasury.pay({ number, playerUuid, amount: plainAmount(payout.total), idempotencyKey });
-	} catch {
-		error = { code: 'treasury-unreachable', number };
+	} catch (thrown) {
+		error = { code: 'treasury-unreachable', number, detail: String(thrown) };
 	} finally {
 		payMe.payingPayouts.delete(number);
 	}

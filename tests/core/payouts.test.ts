@@ -627,7 +627,7 @@ describe('A payment through the Treasury that got no answer', () => {
 			}
 		};
 
-		expect(await payThroughTreasury(payMe, leadership(), 1, 1, throwing)).toEqual({ ok: false, error: unreachable });
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, throwing)).toEqual({ ok: false, error: { ...unreachable, detail: 'Error: bug' } });
 		expect(getPayout(payMe, 1)?.treasuryKey).not.toBeNull();
 	});
 
