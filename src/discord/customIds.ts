@@ -3,7 +3,7 @@ import { parseMonth, type DisbursementAction, type DisbursementDecision, type Di
 export type ReviewAction = 'approve' | 'reject' | 'deny';
 export type ReasonAction = Exclude<ReviewAction, 'approve'>;
 export type EntryButton = EntryAction | 'confirm-withdraw';
-export type PayoutButton = { action: 'paid' | 'discard'; payoutNumber: number; revision: number };
+export type PayoutButton = { action: (typeof settleActions)[number]; payoutNumber: number; revision: number };
 export type ProjectButton = { action: 'create' } | { action: (typeof projectButtons)[number]; projectId: number };
 /** Withdraw is on the public card; the rest are Leadership's, from Generate Payouts. */
 export type DisbursementButton = DisbursementAction | 'show' | DisbursementDecision;
@@ -48,7 +48,7 @@ export type CustomId =
 const entryButtons = ['amend', 'withdraw', 'confirm-withdraw'] as const;
 const reviewActions = ['approve', 'reject', 'deny'] as const;
 const reasonActions = ['reject', 'deny'] as const;
-const settleActions = ['paid', 'discard'] as const;
+const settleActions = ['treasury', 'confirm-treasury', 'paid', 'discard'] as const;
 const disbursementActions = ['withdraw', 'show', 'paid', 'decline', 'void'] as const satisfies readonly DisbursementButton[];
 const disbursementReasonActions = ['decline', 'void'] as const satisfies readonly DisbursementReasonAction[];
 const projectButtons = ['share', 'change-share', 'fund', 'close', 'confirm-close'] as const;

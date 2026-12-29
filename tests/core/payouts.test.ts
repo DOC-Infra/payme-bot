@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
 import {
 	setManagerRoles,
 	addTask,
@@ -12,6 +13,9 @@ import {
 	markPayoutPaid,
 	owedTo,
 	payCommand,
+	payThroughTreasury,
+	checkTreasuryPayment,
+	createPayMe,
 	hireEmployee,
 	recordRequestsThread,
 	retireJob,
@@ -19,7 +23,10 @@ import {
 	submitRequest,
 	totalOwed,
 	type Outcome,
-	type PayMe
+	type PayMe,
+	type PayMeError,
+	type Treasury,
+	type TreasuryPayment
 } from '../../src/core';
 import { createTestPayMe, leadership, member, minecraftAccount } from '../support/payme';
 
@@ -435,6 +442,211 @@ describe('Discarding a Payout', () => {
 
 		expect(discardPayout(payMe, leadership(), 1, 1)).toEqual({ ok: false, error: { code: 'payout-not-open', number: 1, state: 'paid' } });
 		expect(payMe.requests.load(1)?.state).toBe('paid');
+	});
+});
+
+/** A Treasury that keeps each payment it is asked for and answers with each of `answers` in turn, once `release` is called if held. */
+function fakeTreasury(answers: (PayMeError | null)[] = [null], held = false) {
+	const payments: TreasuryPayment[] = [];
+	let release = () => {};
+	const gate = held ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
+	const treasury: Treasury = {
+		pay: async (payment) => {
+			payments.push(payment);
+			await gate;
+			return answers[Math.min(payments.length, answers.length) - 1];
+		}
+	};
+	return { treasury, payments, release: () => release() };
+}
+
+const unreachable: PayMeError = { code: 'treasury-unreachable', number: 1 };
+
+/** Alex is owed Deliver Parcel in P-1. */
+function alexInPayout() {
+	const setup = courierAlex();
+	approved(setup.payMe, alex, setup.parcel.id);
+	created(generatePayout(setup.payMe, leadership(), 'user-alex'));
+	return setup;
+}
+
+function payoutCard(outcome: Outcome<unknown>) {
+	if (!outcome.ok) throw new Error(`Expected success, got ${outcome.error.code}`);
+	const effect = outcome.effects.find((candidate) => candidate.type === 'show-payout');
+	return effect?.type === 'show-payout' ? effect.card : null;
+}
+
+describe('Paying a Payout through the Treasury', () => {
+	it("pays its total to the Employee's Minecraft UUID with a key recorded on the Payout before it is sent, then marks it paid", async () => {
+		const { payMe, parcel, mail } = courierAlex();
+		approved(payMe, alex, parcel.id);
+		approved(payMe, alex, mail.id);
+		created(generatePayout(payMe, leadership(), 'user-alex'));
+		const recordedKeys: (string | null)[] = [];
+		const treasury: Treasury = {
+			pay: async () => {
+				recordedKeys.push(getPayout(payMe, 1)!.treasuryKey);
+				return null;
+			}
+		};
+		const { treasury: keeping, payments } = fakeTreasury();
+
+		const paid = await payThroughTreasury(payMe, leadership('user-lin'), 1, 1, {
+			pay: async (payment) => (await treasury.pay(payment)) ?? keeping.pay(payment)
+		});
+
+		expect(payments).toEqual([
+			{
+				number: 1,
+				playerUuid: minecraftAccount('Alex_42').uuid,
+				amount: '1500.25',
+				idempotencyKey: expect.stringMatching(/^PayMe-P-1-r1-[0-9a-f-]{36}$/)
+			}
+		]);
+		expect(recordedKeys).toEqual([payments[0].idempotencyKey]);
+		expect(paid).toMatchObject({ ok: true, value: { state: 'paid', settledBy: 'user-lin' } });
+		expect(payMe.requests.load(1)?.state).toBe('paid');
+		const log = paid.ok ? paid.effects.find((effect) => effect.type === 'post-to-requests-thread') : null;
+		expect(log).toMatchObject({ card: { description: expect.stringContaining('Paid by <@user-lin> through the Treasury: **$1,500.25**') } });
+	});
+
+	it('uses a different key for every new payment, so a key is never reused if Payout numbers start again', async () => {
+		const first = alexInPayout();
+		const second = alexInPayout();
+		const { treasury, payments } = fakeTreasury();
+
+		created(await payThroughTreasury(first.payMe, leadership(), 1, 1, treasury));
+		created(await payThroughTreasury(second.payMe, leadership(), 1, 1, treasury));
+
+		expect(payments[0].idempotencyKey).not.toBe(payments[1].idempotencyKey);
+	});
+
+	it('only checks the payment to confirm, paying nothing', () => {
+		const { payMe } = alexInPayout();
+		const { treasury, payments } = fakeTreasury();
+
+		expect(checkTreasuryPayment(payMe, leadership(), 1, 1, treasury)).toMatchObject({
+			ok: true,
+			value: { payout: { number: 1, total: 100000 }, playerUuid: minecraftAccount('Alex_42').uuid, retry: false }
+		});
+		expect(payments).toEqual([]);
+		expect(getPayout(payMe, 1)?.treasuryKey).toBeNull();
+	});
+
+	it('leaves the Payout Open and changeable when the Treasury refuses', async () => {
+		const { payMe, mail } = alexInPayout();
+		const refusal: PayMeError = { code: 'treasury-refused', number: 1, reason: 'Insufficient funds (INSUFFICIENT_FUNDS).' };
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, fakeTreasury([refusal]).treasury)).toEqual({ ok: false, error: refusal });
+		expect(getPayout(payMe, 1)).toMatchObject({ state: 'open', treasuryKey: null });
+		expect(payMe.requests.load(1)?.state).toBe('approved');
+		approved(payMe, alex, mail.id);
+		expect(generatePayout(payMe, leadership(), 'user-alex')).toMatchObject({ value: { number: 1, revision: 2 } });
+	});
+
+	it('refuses without asking the Treasury when there is none, the Payout was updated, or the actor is not Leadership', async () => {
+		const { payMe } = alexInPayout();
+		created(generatePayout(payMe, leadership(), 'user-alex'));
+		const { treasury, payments } = fakeTreasury();
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 2, null)).toMatchObject({ error: { code: 'treasury-not-set-up' } });
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toMatchObject({ error: { code: 'payout-updated' } });
+		expect(await payThroughTreasury(payMe, alex, 1, 2, treasury)).toMatchObject({ error: { code: 'not-permitted' } });
+		expect(payments).toEqual([]);
+	});
+
+	it("refuses an Employee whose Minecraft UUID PayMe doesn't know, or whose Minecraft Name changed since the Payout was generated", async () => {
+		const { payMe } = alexInPayout();
+		const { treasury, payments } = fakeTreasury();
+
+		payMe.storage.db.run(sql`update employees set minecraft_uuid = null`);
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toMatchObject({
+			error: { code: 'no-minecraft-uuid', name: 'Alex_42' }
+		});
+		payMe.storage.db.run(sql`update employees set minecraft_uuid = 'not-a-uuid'`);
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toMatchObject({ error: { code: 'no-minecraft-uuid' } });
+		payMe.storage.db.run(sql.raw(`update employees set minecraft_uuid = '${minecraftAccount('Alex_99').uuid}', minecraft_name = 'Alex_99'`));
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toMatchObject({
+			error: { code: 'payout-recipient-changed', number: 1 }
+		});
+		expect(payments).toEqual([]);
+	});
+
+	it('keeps the Payout as it is while the Treasury is paying it', async () => {
+		const { payMe, mail } = alexInPayout();
+		approved(payMe, alex, mail.id);
+		const { treasury, payments, release } = fakeTreasury([null], true);
+
+		const paying = payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+
+		expect(markPayoutPaid(payMe, leadership(), 1, 1)).toMatchObject({ error: { code: 'payout-being-paid', number: 1 } });
+		expect(discardPayout(payMe, leadership(), 1, 1)).toMatchObject({ error: { code: 'payout-being-paid', number: 1 } });
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toMatchObject({ error: { code: 'payout-being-paid' } });
+		expect(generatePayout(payMe, leadership(), 'user-alex')).toMatchObject({ value: { number: 1, revision: 1, total: 100000 } });
+		release();
+		expect(await paying).toMatchObject({ ok: true, value: { state: 'paid', total: 100000 } });
+		expect(payments).toHaveLength(1);
+		expect(payMe.requests.load(2)?.state).toBe('approved');
+	});
+});
+
+describe('A payment through the Treasury that got no answer', () => {
+	it('locks the Payout: generating leaves it as it is, it cannot be discarded, and its Pay Command is withheld', async () => {
+		const { payMe, mail } = alexInPayout();
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, fakeTreasury([unreachable]).treasury)).toEqual({ ok: false, error: unreachable });
+		approved(payMe, alex, mail.id);
+
+		const regenerated = generatePayout(payMe, leadership(), 'user-alex');
+		expect(regenerated).toMatchObject({ value: { number: 1, revision: 1, total: 100000 } });
+		const card = payoutCard(regenerated);
+		expect(card?.fields?.map((field) => field.name)).not.toContain('Pay Command');
+		expect(card?.fields?.find((field) => field.name === 'Paying through the Treasury')?.value).toContain("Don't run the Pay Command");
+		expect(discardPayout(payMe, leadership(), 1, 1)).toMatchObject({ error: { code: 'treasury-payment-unresolved', number: 1 } });
+		expect(getPayout(payMe, 1)?.state).toBe('open');
+	});
+
+	it('is retried with the same key and player, even after PayMe restarts or the Employee is given another account', async () => {
+		const { payMe } = alexInPayout();
+		const { treasury, payments } = fakeTreasury([unreachable, null]);
+		await payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+		payMe.storage.db.run(sql.raw(`update employees set minecraft_uuid = '${minecraftAccount('Alex_99').uuid}'`));
+		const restarted = createPayMe(payMe.storage);
+
+		expect(checkTreasuryPayment(restarted, leadership(), 1, 1, treasury)).toMatchObject({ value: { retry: true } });
+		expect(await payThroughTreasury(restarted, leadership(), 1, 1, treasury)).toMatchObject({ ok: true, value: { state: 'paid' } });
+		expect(payments).toHaveLength(2);
+		expect(payments[1]).toEqual(payments[0]);
+	});
+
+	it('is also left unresolved when the Treasury itself throws', async () => {
+		const { payMe } = alexInPayout();
+		const throwing: Treasury = {
+			pay: async () => {
+				throw new Error('bug');
+			}
+		};
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, throwing)).toEqual({ ok: false, error: unreachable });
+		expect(getPayout(payMe, 1)?.treasuryKey).not.toBeNull();
+	});
+
+	it('can be marked paid once Leadership sees in the Treasury that it went through', async () => {
+		const { payMe } = alexInPayout();
+		await payThroughTreasury(payMe, leadership(), 1, 1, fakeTreasury([unreachable]).treasury);
+
+		expect(markPayoutPaid(payMe, leadership(), 1, 1)).toMatchObject({ ok: true, value: { state: 'paid' } });
+	});
+
+	it('unlocks the Payout when a retry is refused, since the Treasury then never paid it', async () => {
+		const { payMe } = alexInPayout();
+		const refusal: PayMeError = { code: 'treasury-refused', number: 1, reason: 'Insufficient funds (INSUFFICIENT_FUNDS).' };
+		const { treasury } = fakeTreasury([unreachable, refusal]);
+		await payThroughTreasury(payMe, leadership(), 1, 1, treasury);
+
+		expect(await payThroughTreasury(payMe, leadership(), 1, 1, treasury)).toEqual({ ok: false, error: refusal });
+		expect(getPayout(payMe, 1)?.treasuryKey).toBeNull();
+		expect(discardPayout(payMe, leadership(), 1, 1)).toMatchObject({ ok: true });
 	});
 });
 

@@ -1,4 +1,14 @@
-import { insertPayout, replaceOpenPayout, selectOpenPayout, selectPayout, selectPayoutsInState, settlePayout } from '../storage/payouts';
+import { randomUUID } from 'node:crypto';
+import {
+	clearTreasuryPayment,
+	insertPayout,
+	recordTreasuryPayment,
+	replaceOpenPayout,
+	selectOpenPayout,
+	selectPayout,
+	selectPayoutsInState,
+	settlePayout
+} from '../storage/payouts';
 import { markSharesPaid, selectUnpaidShares } from '../storage/projects';
 import type { Actor } from './actor';
 import { overSpentWarning, overTargetWarning } from './appropriation';
@@ -7,6 +17,7 @@ import { getEmployee } from './employees';
 import { changeState } from './lifecycle';
 import { getJob } from './jobs';
 import { payoutLabel, payoutStateName, payoutTone, requestLabel, shareLabel, type PayoutState } from './labels';
+import type { PayMeError } from './errors';
 import { fail, succeed, type Outcome } from './outcome';
 import type { PayMe } from './payme';
 import { requireLeadership } from './permissions';
@@ -46,6 +57,9 @@ export interface Payout {
 	generatedAt: string;
 	settledBy: string | null;
 	settledAt: string | null;
+	/** The Idempotency-Key of its payment through the Treasury, from just before it was sent. */
+	treasuryKey: string | null;
+	treasuryPlayerUuid: string | null;
 }
 
 export interface Owed {
@@ -252,16 +266,104 @@ function writePayout(payMe: PayMe, actor: Actor, owing: Owing, employeeUserId: s
 	const payout = { employeeUserId, minecraftName, generatedBy: actor.userId, total: sumOfRates(lines) + sumOfAmounts(shares), lines, shares };
 	const [open] = owing.openPayouts;
 	if (!open) return getPayout(payMe, insertPayout(payMe.storage, payout))!;
+	// The Treasury may have paid what it holds now, so it stays as it is until that is settled.
+	if (payMe.payingPayouts.has(open.number) || open.treasuryKey) return open;
 	// Nothing settles a Payout outside this transaction, so an Open one staying Open is guaranteed. Throwing rolls everything back.
 	if (!replaceOpenPayout(payMe.storage, open.number, payout)) throw new Error(`${payoutLabel(open.number)} is no longer Open`);
 	return getPayout(payMe, open.number)!;
+}
+
+/** The government payroll of the Treasury, which pays a player from the department's account. */
+export interface Treasury {
+	/**
+	 * Null once the player is paid. `treasury-unreachable` means it is unknown whether they were; any other error means they were not.
+	 * Paying again with the same `idempotencyKey` does not pay twice.
+	 */
+	pay(payment: TreasuryPayment): Promise<PayMeError | null>;
+}
+
+export interface TreasuryPayment {
+	number: number;
+	playerUuid: string;
+	/** A decimal string, like 500.25. */
+	amount: string;
+	idempotencyKey: string;
+}
+
+/** Who an Open Payout would be paid to through the Treasury, for Leadership to confirm. */
+export interface TreasuryPlan {
+	payout: Payout;
+	playerUuid: string;
+	/** Whether this retries a payment that got no answer, which goes to the same player with the same Idempotency-Key. */
+	retry: boolean;
+}
+
+/** Checks that the Payout can be paid through the Treasury as shown at `revision`, and to whom. Nothing is paid. */
+export function checkTreasuryPayment(payMe: PayMe, actor: Actor, number: number, revision: number, treasury: Treasury | null): Outcome<TreasuryPlan> {
+	const refused = requireLeadership(payMe, actor);
+	if (refused) return refused;
+	if (!treasury) return fail({ code: 'treasury-not-set-up' });
+	const stale = staleRevision(payMe, number, revision);
+	if (stale) return stale;
+	const payout = getPayout(payMe, number);
+	if (payout?.state !== 'open') return notOpen(payMe, number);
+	if (payout.treasuryPlayerUuid) return succeed([], { payout, playerUuid: payout.treasuryPlayerUuid, retry: true });
+
+	const employee = getEmployee(payMe, payout.employeeUserId);
+	if (!employee?.minecraftUuid || !isUuid(employee.minecraftUuid)) return fail({ code: 'no-minecraft-uuid', name: payout.minecraftName });
+	if (employee.minecraftName !== payout.minecraftName) return fail({ code: 'payout-recipient-changed', number });
+	if (payout.total <= 0) return fail({ code: 'nothing-owed' });
+	return succeed([], { payout, playerUuid: employee.minecraftUuid, retry: false });
+}
+
+/**
+ * Pays an Open Payout through the Treasury, then marks it paid. `treasury` is null when PayMe has no Treasury API key.
+ *
+ * The payment is recorded on the Payout before it is sent. Until the Treasury answers that it paid or refused, the Payout can't be
+ * updated or discarded, and paying it again retries the same payment with the same Idempotency-Key, so it is never paid twice: not
+ * even when PayMe stops before hearing back.
+ */
+export async function payThroughTreasury(
+	payMe: PayMe,
+	actor: Actor,
+	number: number,
+	revision: number,
+	treasury: Treasury | null
+): Promise<Outcome<Payout>> {
+	const plan = checkTreasuryPayment(payMe, actor, number, revision, treasury);
+	if (!plan.ok) return plan;
+	if (!treasury) return fail({ code: 'treasury-not-set-up' });
+	const { payout, playerUuid } = plan.value;
+	// A random part keeps a key from being reused if Payout numbers start again, such as with a new database.
+	const idempotencyKey = payout.treasuryKey ?? `PayMe-${payoutLabel(number)}-r${revision}-${randomUUID()}`;
+	if (!payout.treasuryKey && !recordTreasuryPayment(payMe.storage, number, idempotencyKey, playerUuid)) return notOpen(payMe, number);
+
+	payMe.payingPayouts.add(number);
+	let error: PayMeError | null;
+	try {
+		error = await treasury.pay({ number, playerUuid, amount: plainAmount(payout.total), idempotencyKey });
+	} catch {
+		error = { code: 'treasury-unreachable', number };
+	} finally {
+		payMe.payingPayouts.delete(number);
+	}
+	if (!error) return settlePaid(payMe, actor, number, revision, ' through the Treasury');
+	if (error.code !== 'treasury-unreachable') clearTreasuryPayment(payMe.storage, number);
+	return fail(error);
+}
+
+function isUuid(text: string): boolean {
+	return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text);
 }
 
 /** `revision` is the version of the Payout that was shown, so an older Pay Command can't be marked paid as the latest one. */
 export function markPayoutPaid(payMe: PayMe, actor: Actor, number: number, revision: number): Outcome<Payout> {
 	const refused = requireLeadership(payMe, actor);
 	if (refused) return refused;
+	return settlePaid(payMe, actor, number, revision, '');
+}
 
+function settlePaid(payMe: PayMe, actor: Actor, number: number, revision: number, how: string): Outcome<Payout> {
 	const { storage } = payMe;
 	return storage.transaction(() => {
 		const stale = staleRevision(payMe, number, revision);
@@ -282,7 +384,7 @@ export function markPayoutPaid(payMe: PayMe, actor: Actor, number: number, revis
 			tone: 'success',
 			title: `${payoutLabel(number)} paid`,
 			description: [
-				`Paid by <@${actor.userId}>: **${formatAmount(payout.total)}** to ${payout.minecraftName}`,
+				`Paid by <@${actor.userId}>${how}: **${formatAmount(payout.total)}** to ${payout.minecraftName}`,
 				...payout.lines.map((line) => `- ${lineText(payMe, line)}`),
 				...payout.shares.map((line) => `- ${shareLineText(payMe, line)}`)
 			].join('\n')
@@ -305,6 +407,7 @@ export function discardPayout(payMe: PayMe, actor: Actor, number: number, revisi
 	return storage.transaction(() => {
 		const stale = staleRevision(payMe, number, revision);
 		if (stale) return stale;
+		if (getPayout(payMe, number)?.treasuryKey) return fail({ code: 'treasury-payment-unresolved', number });
 		if (!settlePayout(storage, number, 'discarded', actor.userId)) return notOpen(payMe, number);
 
 		const payout = getPayout(payMe, number)!;
@@ -312,8 +415,9 @@ export function discardPayout(payMe: PayMe, actor: Actor, number: number, revisi
 	});
 }
 
-/** Refuses an Open Payout that has been updated since `revision` was shown. */
+/** Refuses an Open Payout that has been updated since `revision` was shown, or that the Treasury is paying. */
 function staleRevision(payMe: PayMe, number: number, revision: number) {
+	if (payMe.payingPayouts.has(number)) return fail({ code: 'payout-being-paid', number });
 	const payout = getPayout(payMe, number);
 	if (!payout || payout.state !== 'open' || payout.revision === revision) return null;
 	return fail({ code: 'payout-updated', number });
@@ -348,10 +452,19 @@ function payoutEffect(payMe: PayMe, payout: Payout): Effect {
 			fields: [
 				{ name: 'Total', value: `**${formatAmount(payout.total)}**`, inline: true },
 				{ name: 'Status', value: status, inline: true },
-				...(open ? [{ name: 'Pay Command', value: ['```', payCommand(payout), '```'].join('\n') }] : [])
+				...(open ? [payField(payout)] : [])
 			],
 			footer: payout.state === 'discarded' ? `${requests} can be paid in a new Payout.` : undefined
 		}
+	};
+}
+
+/** Running the Pay Command while a payment through the Treasury may have gone through could pay twice, so it is withheld then. */
+function payField(payout: Payout) {
+	if (!payout.treasuryKey) return { name: 'Pay Command', value: ['```', payCommand(payout), '```'].join('\n') };
+	return {
+		name: 'Paying through the Treasury',
+		value: "A payment through the Treasury got no answer, so it may have gone through. Don't run the Pay Command. Press Pay through Treasury to retry that same payment, or Mark paid if the Treasury shows it was paid."
 	};
 }
 

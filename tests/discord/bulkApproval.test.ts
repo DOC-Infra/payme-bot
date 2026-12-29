@@ -29,7 +29,7 @@ let dataDir: string;
 beforeAll(async () => {
 	discord = await startFakeDiscord({ editsPerWindow, windowMs, latencyMs: 5 });
 	dataDir = mkdtempSync(join(tmpdir(), 'payme-'));
-	container.config = { discordToken: 'token', dataDir };
+	container.config = { discordToken: 'token', dataDir, treasuryApiKey: null };
 	client = new SapphireClient({ intents: [], rest: { api: discord.api } });
 	client.rest.setToken('token');
 	await client.guilds.fetch(guildId);

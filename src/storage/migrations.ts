@@ -282,5 +282,12 @@ export const migrations: Migration[] = [
 	{
 		name: '0020-employee-minecraft-uuid',
 		sql: `ALTER TABLE employees ADD COLUMN minecraft_uuid TEXT;`
+	},
+	{
+		name: '0021-payout-treasury-payment',
+		sql: `
+			ALTER TABLE payouts ADD COLUMN treasury_key TEXT;
+			ALTER TABLE payouts ADD COLUMN treasury_player_uuid TEXT;
+		`
 	}
 ];
