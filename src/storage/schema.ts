@@ -131,7 +131,10 @@ export const payouts = sqliteTable('payouts', {
 	generatedBy: text('generated_by').notNull(),
 	generatedAt: text('generated_at').notNull().default(now),
 	settledBy: text('settled_by'),
-	settledAt: text('settled_at')
+	settledAt: text('settled_at'),
+	/** The Idempotency-Key of the payment through the Treasury, recorded before it is sent. */
+	treasuryKey: text('treasury_key'),
+	treasuryPlayerUuid: text('treasury_player_uuid')
 });
 
 export const payoutLines = sqliteTable(

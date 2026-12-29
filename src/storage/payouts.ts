@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PayoutState } from '../core/labels';
 import type { Payout, PayoutLine, PayoutShareLine } from '../core/payouts';
 import { payoutLines, payoutShareLines, payouts } from './schema';
@@ -64,6 +64,25 @@ export function settlePayout(storage: Storage, number: number, to: Exclude<Payou
 		.where(and(eq(payouts.number, number), eq(payouts.state, 'open')))
 		.run();
 	return changes > 0;
+}
+
+/** Records a payment through the Treasury about to be sent for an Open Payout, unless one already is. False if it can't. */
+export function recordTreasuryPayment(storage: Storage, number: number, key: string, playerUuid: string): boolean {
+	const { changes } = storage.db
+		.update(payouts)
+		.set({ treasuryKey: key, treasuryPlayerUuid: playerUuid })
+		.where(and(eq(payouts.number, number), eq(payouts.state, 'open'), isNull(payouts.treasuryKey)))
+		.run();
+	return changes > 0;
+}
+
+/** Forgets a payment through the Treasury that the Treasury refused, so the Payout can change again. */
+export function clearTreasuryPayment(storage: Storage, number: number): void {
+	storage.db
+		.update(payouts)
+		.set({ treasuryKey: null, treasuryPlayerUuid: null })
+		.where(and(eq(payouts.number, number), eq(payouts.state, 'open')))
+		.run();
 }
 
 export function selectPayout(storage: Storage, number: number): Payout | null {

@@ -27,6 +27,8 @@ const everyKind: CustomId[] = [
 	{ kind: 'review-button', action: 'deny', requestNumber: 12 },
 	{ kind: 'reason-modal', action: 'reject', requestNumber: 12 },
 	{ kind: 'reason-modal', action: 'deny', requestNumber: 12 },
+	{ kind: 'payout-button', action: 'treasury', payoutNumber: 3, revision: 2 },
+	{ kind: 'payout-button', action: 'confirm-treasury', payoutNumber: 3, revision: 2 },
 	{ kind: 'payout-button', action: 'paid', payoutNumber: 3, revision: 2 },
 	{ kind: 'payout-button', action: 'discard', payoutNumber: 3, revision: 1 },
 	{ kind: 'project-button', action: 'create' },

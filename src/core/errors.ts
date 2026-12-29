@@ -60,6 +60,14 @@ export type PayMeError =
 	| { code: 'not-their-manager' }
 	| { code: 'payout-not-open'; number: number; state: PayoutState }
 	| { code: 'payout-updated'; number: number }
+	| { code: 'payout-being-paid'; number: number }
+	| { code: 'treasury-payment-unresolved'; number: number }
+	| { code: 'payout-recipient-changed'; number: number }
+	| { code: 'treasury-not-set-up' }
+	| { code: 'no-minecraft-uuid'; name: string }
+	| { code: 'treasury-refused'; number: number; reason: string }
+	| { code: 'treasury-rate-limited'; number: number; retryAfterSeconds: number | null }
+	| { code: 'treasury-unreachable'; number: number }
 	| { code: 'not-your-request' }
 	| { code: 'cannot-amend'; number: number; state: RequestState }
 	| { code: 'cannot-withdraw'; number: number; state: RequestState }
@@ -195,6 +203,26 @@ export function describeError(error: PayMeError): string {
 		case 'payout-updated': {
 			const label = payoutLabel(error.number);
 			return `${label} has been updated since this was shown, so its total and Pay Command may have changed. Nothing was changed. Press Generate Payouts for the latest ${label}.`;
+		}
+		case 'payout-being-paid':
+			return `${payoutLabel(error.number)} is being paid through the Treasury right now. Wait for that to finish.`;
+		case 'treasury-payment-unresolved':
+			return `A payment of ${payoutLabel(error.number)} through the Treasury got no answer, so it may have been paid. Nothing was changed. Press Pay through Treasury to retry that same payment, which the Treasury won't pay twice, or Mark paid if the Treasury shows it was paid.`;
+		case 'payout-recipient-changed':
+			return `The Employee's Minecraft Name has changed since ${payoutLabel(error.number)} was generated. Nothing was paid. Press Generate Payouts to update it, then pay it.`;
+		case 'treasury-not-set-up':
+			return "PayMe has no Treasury API key, so it can't pay through the Treasury. Run the Pay Command in-game instead.";
+		case 'no-minecraft-uuid':
+			return `PayMe doesn't know the Minecraft UUID of ${error.name} yet, so it can't pay them through the Treasury. Run the Pay Command in-game instead.`;
+		case 'treasury-refused':
+			return `The Treasury refused to pay ${payoutLabel(error.number)}: ${error.reason} Nothing was paid, and it is still Open.`;
+		case 'treasury-rate-limited': {
+			const wait = error.retryAfterSeconds ? `in ${error.retryAfterSeconds} seconds` : 'in a minute';
+			return `The Treasury is limiting how often PayMe can pay. Nothing was paid; try ${payoutLabel(error.number)} again ${wait}.`;
+		}
+		case 'treasury-unreachable': {
+			const label = payoutLabel(error.number);
+			return `PayMe got no answer from the Treasury, so ${label} may or may not have been paid. It stays Open, and can't be updated or discarded until this is settled. Press Pay through Treasury to retry that same payment, which the Treasury won't pay twice, or Mark paid if the Treasury shows it was paid.`;
 		}
 		case 'not-your-request':
 			return 'Only the Employee who submitted this Payment Request can do that.';
