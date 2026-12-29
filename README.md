@@ -92,7 +92,7 @@ PayMe keeps a category called **Payment Review**, finding it by name (any capita
 
 PayMe pins a dashboard in #payouts. It shows how many requests are pending review and what is owed for each Job, every Open Payout waiting to be marked paid, and what is left in each Open Project, and it updates a couple of seconds after anything changes. Everything it opens is private to whoever pressed it:
 
-- **Generate Payouts** generates a Payout for every Employee who is owed something, then shows each one with its Pay Command and Mark paid and Discard buttons. An Employee who already has an Open Payout keeps its number, and it is updated to take in anything owed since and the current Rates. Run the Pay Command from the latest version only: Mark paid and Discard on a message showing an older version are refused. With a Treasury API key, each Open Payout also has a Pay through Treasury button: see [Paying through the Treasury](#paying-through-the-treasury). Requested Disbursements are listed after the Payouts, by Spending Category, each with a button that opens it with its Pay Command.
+- **Generate Payouts** generates a Payout for every Employee who is owed something, then shows each one with its Pay Command and Mark paid and Discard buttons. What you are owed yourself is left out: your own Payout is neither generated nor shown, so someone else in Leadership has to generate and pay it. An Employee who already has an Open Payout keeps its number, and it is updated to take in anything owed since and the current Rates. Run the Pay Command from the latest version only: Mark paid and Discard on a message showing an older version are refused. With a Treasury API key, each Open Payout also has a Pay through Treasury button: see [Paying through the Treasury](#paying-through-the-treasury). Requested Disbursements are listed after the Payouts, by Spending Category, each with a button that opens it with its Pay Command.
 - **Projects** opens the same view as `/project list`.
 - **Jobs** lists every Job, with a menu to open one and a New Job button that asks for its name and Employee role. An open Job has Edit, Manager roles, and Retire, which asks you to confirm.
 - **Tasks** shows the Rate Schedule with a menu to pick a Job, then one of that Job's Tasks. New Task asks for the name, Rate, Jobs, and whether requests need a link or file and notes. An open Task has Edit (Rate and requirements), Jobs and Retire, and a Retired one has Jobs and Restore.
@@ -145,14 +145,15 @@ Looking after the key:
 ### How a Payout is paid
 
 1. **Generate Payouts** shows each Open Payout with a **Pay through Treasury** button beside Mark paid and Discard.
-2. Pressing it pays nothing yet. PayMe asks you to confirm the amount, the Minecraft Name and the Minecraft UUID the money will go to.
+2. Pressing it pays nothing yet. On the same message, PayMe asks you to confirm the amount, the Minecraft Name and the Minecraft UUID the money will go to, and the button becomes **Pay $…**.
 3. Pressing **Pay $…** sends one transfer of the Payout's total from the department account to that player's personal account, with the memo `PayMe P-12`, the same as the Pay Command's reason.
-4. Once the Treasury answers that it paid, PayMe marks the Payout paid, saves the Treasury's transaction number on it, and logs "Paid by @you through the Treasury, transaction 123" in the Employee's Requests Thread.
+4. Once the Treasury answers that it paid, PayMe marks the Payout paid, saves the Treasury's transaction number on it, and logs "Paid by @you through the Treasury, transaction 123" in the Employee's Requests Thread. The Payout's message is then dismissed, since nothing is left to do on it. If the payment doesn't go through, the message stays and PayMe says why.
 
 Things to know:
 
 - The Pay Command is still shown. Pay each Payout one way only: through the Treasury, or with its Pay Command and then Mark paid. Doing both pays the Employee twice.
 - Only Leadership can pay, and only from the latest version of a Payout, as with Mark paid.
+- Nobody generates or pays their own Payout. Generate Payouts leaves out what you are owed yourself, and PayMe refuses to pay your own Payout through the Treasury, a retry of a locked one included. Someone else in Leadership has to do both.
 - The transfer appears in the Treasury's ledger with the memo `PayMe P-12` and the transaction number PayMe logs.
 - The Treasury allows a government key 30 transfers a minute. Past that, PayMe says how long to wait.
 - Disbursements are not paid through the Treasury. They keep their Pay Command.

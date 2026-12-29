@@ -61,6 +61,7 @@ export type PayMeError =
 	| { code: 'payout-not-open'; number: number; state: PayoutState }
 	| { code: 'payout-updated'; number: number }
 	| { code: 'payout-being-paid'; number: number }
+	| { code: 'own-payout' }
 	| { code: 'treasury-payment-unresolved'; number: number }
 	| { code: 'payout-recipient-changed'; number: number }
 	| { code: 'treasury-not-set-up' }
@@ -208,6 +209,8 @@ export function describeError(error: PayMeError): string {
 			const label = payoutLabel(error.number);
 			return `${label} has been updated since this was shown, so its total and Pay Command may have changed. Nothing was changed. Press Generate Payouts for the latest ${label}.`;
 		}
+		case 'own-payout':
+			return "You can't generate or pay your own Payout. Ask someone else in Leadership to.";
 		case 'payout-being-paid':
 			return `${payoutLabel(error.number)} is being paid through the Treasury right now. Wait for that to finish.`;
 		case 'treasury-payment-unresolved':
