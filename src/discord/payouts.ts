@@ -21,27 +21,26 @@ export function treasuryFor(guildId: string, actorUserId: string): Treasury | nu
 	};
 }
 
-/** What Leadership is asked before PayMe pays a Payout through the Treasury, with the button that pays it. */
+/**
+ * What Leadership is asked before PayMe pays a Payout through the Treasury, to show on the Payout's own message: the Pay through
+ * Treasury button becomes the one that pays.
+ */
 export function treasuryConfirmation({ payout, playerUuid, retry }: TreasuryPlan) {
 	const label = payoutLabel(payout.number);
 	const amount = formatAmount(payout.total);
 	const content = retry
 		? `Retry paying ${label}, **${amount}** to **${payout.minecraftName}** (\`${playerUuid}\`), through the Treasury? It is the same payment as before, so the Treasury won't pay it twice.`
 		: `Pay ${label}, **${amount}** to **${payout.minecraftName}** (\`${playerUuid}\`), through the Treasury? Don't if its Pay Command has already been run in-game.`;
-	const confirm = button(
-		{ action: 'confirm-treasury', payoutNumber: payout.number, revision: payout.revision },
-		`Pay ${amount}`,
-		ButtonStyle.Success
-	);
-	return { content, components: [new ActionRowBuilder<ButtonBuilder>().addComponents(confirm)] };
+	return { content, components: buttonRows(settleButtons(payout.number, payout.revision, amount)) };
 }
 
-export function settleButtons(payoutNumber: number, revision: number): ButtonBuilder[] {
-	const treasury = container.config.treasuryApiKey
-		? [button({ action: 'treasury', payoutNumber, revision }, 'Pay through Treasury', ButtonStyle.Primary)]
-		: [];
+/** With `confirming`, the amount Leadership is asked to confirm, the Treasury button pays it instead of asking. */
+export function settleButtons(payoutNumber: number, revision: number, confirming?: string): ButtonBuilder[] {
+	const pay = confirming
+		? button({ action: 'confirm-treasury', payoutNumber, revision }, `Pay ${confirming}`, ButtonStyle.Primary)
+		: button({ action: 'treasury', payoutNumber, revision }, 'Pay through Treasury', ButtonStyle.Primary);
 	return [
-		...treasury,
+		...(container.config.treasuryApiKey ? [pay] : []),
 		button({ action: 'paid', payoutNumber, revision }, 'Mark paid', ButtonStyle.Success),
 		button({ action: 'discard', payoutNumber, revision }, 'Discard', ButtonStyle.Danger)
 	];

@@ -235,6 +235,59 @@ describe('Generating every Payout at once', () => {
 		expect(owedTo(payMe, 'user-alex')).toMatchObject({ unpaidRequestNumbers: [], openPayout: { number: 1, total: 150025 } });
 	});
 
+	it('leaves out what the actor is owed themself, neither generating nor showing their own Payout', () => {
+		const { payMe, parcel, mail } = courierAlex();
+		const leaderAlex = leadership('user-alex', 'role-courier');
+		hire(payMe, 'user-bo', 'Bo_7');
+		approved(payMe, alex, parcel.id);
+
+		const alone = generateAllPayouts(payMe, leaderAlex);
+		expect(alone).toMatchObject({
+			ok: true,
+			value: [],
+			effects: [
+				{
+					type: 'private-reply',
+					card: { description: 'Nobody else is owed anything. What you are owed is left for someone else in Leadership to pay.' }
+				}
+			]
+		});
+		expect(alone.ok && alone.effects).toHaveLength(1);
+		expect(owedTo(payMe, 'user-alex')).toMatchObject({ unpaidRequestNumbers: [1], openPayout: null });
+
+		approved(payMe, member('user-bo', 'role-courier'), mail.id);
+		const withBo = generateAllPayouts(payMe, leaderAlex);
+		expect(withBo).toMatchObject({
+			value: [{ number: 1, employeeUserId: 'user-bo' }],
+			effects: [
+				{
+					card: {
+						description:
+							'Generated 1 Payout. $500.25 to pay in all; run each Pay Command below, then mark it paid. What you are owed is left for someone else in Leadership to pay.'
+					}
+				},
+				{ type: 'show-payout', payoutNumber: 1 }
+			]
+		});
+		expect(withBo.ok && withBo.effects).toHaveLength(2);
+		expect(generatePayout(payMe, leaderAlex, 'user-alex')).toEqual({ ok: false, error: { code: 'own-payout' } });
+	});
+
+	it("leaves the actor's own Open Payout as it is and out of what is shown, while someone else in Leadership gets it", () => {
+		const { payMe, parcel, mail } = courierAlex();
+		const leaderAlex = leadership('user-alex', 'role-courier');
+		approved(payMe, alex, parcel.id);
+		created(generateAllPayouts(payMe, leadership()));
+		approved(payMe, alex, mail.id);
+
+		expect(generateAllPayouts(payMe, leaderAlex)).toMatchObject({ ok: true, value: [] });
+		expect(getPayout(payMe, 1)).toMatchObject({ revision: 1, total: 100000 });
+		expect(generateAllPayouts(payMe, leadership())).toMatchObject({
+			value: [{ number: 1, employeeUserId: 'user-alex', revision: 2, total: 150025 }],
+			effects: [{ card: { description: expect.stringContaining('Updated 1 Open Payout.') } }, { type: 'show-payout', payoutNumber: 1 }]
+		});
+	});
+
 	it('tells Leadership when nobody is owed anything, and refuses anyone else', () => {
 		const { payMe } = courierAlex();
 
@@ -571,6 +624,22 @@ describe('Paying a Payout through the Treasury', () => {
 		expect(paid).toMatchObject({ ok: true, value: { state: 'paid', treasuryTxnId: null } });
 		const log = paid.ok ? paid.effects.find((effect) => effect.type === 'post-to-requests-thread') : null;
 		expect(log).toMatchObject({ card: { description: expect.stringContaining('Paid by <@user-lin> through the Treasury: **$1,000**') } });
+	});
+
+	it('refuses Leadership paying their own Payout, a retry included, and lets someone else in Leadership pay it', async () => {
+		const { payMe } = alexInPayout();
+		const leaderAlex = leadership('user-alex');
+		const { treasury, payments } = fakeTreasury([unreachable, null]);
+
+		expect(checkTreasuryPayment(payMe, leaderAlex, 1, 1, treasury)).toEqual({ ok: false, error: { code: 'own-payout' } });
+		expect(await payThroughTreasury(payMe, leaderAlex, 1, 1, treasury)).toEqual({ ok: false, error: { code: 'own-payout' } });
+		expect(payments).toEqual([]);
+		expect(getPayout(payMe, 1)?.treasuryKey).toBeNull();
+
+		await payThroughTreasury(payMe, leadership('user-lin'), 1, 1, treasury);
+		expect(await payThroughTreasury(payMe, leaderAlex, 1, 1, treasury)).toMatchObject({ error: { code: 'own-payout' } });
+		expect(payments).toHaveLength(1);
+		expect(await payThroughTreasury(payMe, leadership('user-lin'), 1, 1, treasury)).toMatchObject({ ok: true, value: { state: 'paid' } });
 	});
 
 	it('refuses without asking the Treasury when there is none, the Payout was updated, or the actor is not Leadership', async () => {

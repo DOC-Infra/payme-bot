@@ -191,6 +191,7 @@ export function totalOwed(owed: Owed): number {
 export function generatePayout(payMe: PayMe, actor: Actor, employeeUserId: string): Outcome<Payout> {
 	const refused = requireLeadership(payMe, actor);
 	if (refused) return refused;
+	if (employeeUserId === actor.userId) return fail({ code: 'own-payout' });
 
 	const { storage } = payMe;
 	return storage.transaction(() => {
@@ -204,6 +205,8 @@ export function generatePayout(payMe: PayMe, actor: Actor, employeeUserId: strin
 /**
  * Generates a Payout for every Employee who is owed something, then shows them all so Leadership can run each Pay Command and
  * mark it paid. An Employee's Open Payout is updated in place to take in everything they are owed now.
+ *
+ * What the actor is owed themself is left out: their own Payout is neither generated nor shown, so someone else in Leadership pays it.
  */
 export function generateAllPayouts(payMe: PayMe, actor: Actor): Outcome<Payout[]> {
 	const refused = requireLeadership(payMe, actor);
@@ -212,18 +215,22 @@ export function generateAllPayouts(payMe: PayMe, actor: Actor): Outcome<Payout[]
 	return payMe.storage.transaction(() => {
 		const owing = loadOwing(payMe);
 		const owedUserIds = new Set([...owing.approved, ...owing.shares].map((item) => item.employeeUserId));
+		const own = owedUserIds.delete(actor.userId) ? 'What you are owed is left for someone else in Leadership to pay.' : '';
 		const payouts = [...owedUserIds]
 			.flatMap((userId) => writePayout(payMe, actor, owingOf(owing, userId), userId) ?? [])
 			.sort((a, b) => a.number - b.number);
 		const disbursements = requestedDisbursementsEffect(payMe);
 		if (payouts.length === 0) {
-			const text = disbursements.length
-				? 'No Employee is owed anything. Open each Disbursement below for its Pay Command.'
-				: 'Nobody is owed anything.';
+			const nobody = own
+				? 'Nobody else is owed anything.'
+				: disbursements.length
+					? 'No Employee is owed anything.'
+					: 'Nobody is owed anything.';
+			const text = [nobody, own, disbursements.length ? 'Open each Disbursement below for its Pay Command.' : ''].filter(Boolean).join(' ');
 			return succeed([{ type: 'private-reply', card: notice(text, 'neutral') }, ...disbursements], payouts);
 		}
 
-		const updated = owing.openPayouts.length;
+		const updated = owing.openPayouts.filter((payout) => payout.employeeUserId !== actor.userId).length;
 		const generated = payouts.length - updated;
 		const total = payouts.reduce((sum, payout) => sum + payout.total, 0);
 		const counts = [
@@ -231,7 +238,8 @@ export function generateAllPayouts(payMe: PayMe, actor: Actor): Outcome<Payout[]
 			updated ? `updated ${updated} Open ${updated === 1 ? 'Payout' : 'Payouts'}` : ''
 		].filter(Boolean);
 		const done = counts.join(' and ');
-		const summary = `${done[0].toUpperCase()}${done.slice(1)}. ${formatAmount(total)} to pay in all; run each Pay Command below, then mark it paid.`;
+		const todo = `${formatAmount(total)} to pay in all; run each Pay Command below, then mark it paid.`;
+		const summary = [`${done[0].toUpperCase()}${done.slice(1)}.`, todo, own].filter(Boolean).join(' ');
 		return succeed(
 			[{ type: 'private-reply', card: notice(summary, 'info') }, ...payouts.map((payout) => payoutEffect(payMe, payout)), ...disbursements],
 			payouts
@@ -325,6 +333,7 @@ export function checkTreasuryPayment(payMe: PayMe, actor: Actor, number: number,
 	if (stale) return stale;
 	const payout = getPayout(payMe, number);
 	if (payout?.state !== 'open') return notOpen(payMe, number);
+	if (payout.employeeUserId === actor.userId) return fail({ code: 'own-payout' });
 	if (payout.treasuryKey && !payout.treasuryKey.startsWith(transferKeyPrefix)) return fail({ code: 'treasury-payment-outdated', number });
 	if (payout.treasuryPlayerUuid) return succeed([], { payout, playerUuid: payout.treasuryPlayerUuid, retry: true });
 

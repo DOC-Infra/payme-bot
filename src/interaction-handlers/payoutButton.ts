@@ -1,7 +1,7 @@
 import { ApplyOptions } from '@sapphire/decorators';
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
-import { MessageFlags, type ButtonInteraction } from 'discord.js';
-import { checkTreasuryPayment, discardPayout, markPayoutPaid, payThroughTreasury, type Actor, type PayMe } from '../core';
+import type { ButtonInteraction } from 'discord.js';
+import { checkTreasuryPayment, discardPayout, markPayoutPaid, payThroughTreasury, type Actor, type Outcome, type PayMe, type Payout } from '../core';
 import { decodeCustomId, type PayoutButton } from '../discord/customIds';
 import { treasuryConfirmation, treasuryFor } from '../discord/payouts';
 import { acknowledge, runAsActor } from '../discord/runner';
@@ -26,10 +26,21 @@ export class ButtonHandler extends InteractionHandler {
 		if (action === 'discard') return discardPayout(payMe, actor, payoutNumber, revision);
 
 		const treasury = interaction.guildId ? treasuryFor(interaction.guildId, actor.userId) : null;
-		if (action === 'confirm-treasury') return payThroughTreasury(payMe, actor, payoutNumber, revision, treasury);
+		if (action === 'confirm-treasury') {
+			return this.dismissOncePaid(interaction, await payThroughTreasury(payMe, actor, payoutNumber, revision, treasury));
+		}
 		const plan = checkTreasuryPayment(payMe, actor, payoutNumber, revision, treasury);
 		if (!plan.ok) return plan;
-		await interaction.followUp({ ...treasuryConfirmation(plan.value), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+		// The question goes on the Payout's own message, so there is one message to dismiss once it is paid.
+		await interaction.editReply({ ...treasuryConfirmation(plan.value), allowedMentions: { parse: [] } });
 		return null;
+	}
+
+	/** A Payout the Treasury has paid needs nothing more from Leadership, so its message is dismissed instead of updated. */
+	private async dismissOncePaid(interaction: ButtonInteraction, paid: Outcome<Payout>): Promise<Outcome<Payout>> {
+		if (!paid.ok) return paid;
+		// The payment is made whatever Discord answers, so the rest, like the Requests Thread log, must still happen.
+		await interaction.deleteReply().catch((error) => this.container.logger.warn('Could not dismiss a paid Payout message', error));
+		return { ...paid, effects: paid.effects.filter((effect) => effect.type !== 'show-payout') };
 	}
 }
